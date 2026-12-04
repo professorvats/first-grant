@@ -2,6 +2,7 @@ import type { DirectoryResearchTarget } from "../directory-types";
 import type { Source } from "../types";
 import { type Doc, parseDoc, rankLink } from "./document";
 import { collectEvidence, type Fact } from "./evidence";
+import { gatherDocs, resolveProvider } from "./discovery";
 import { download, publicUrl, siteOf } from "./network";
 
 const docsHost = "docs.composio.dev";
@@ -192,7 +193,17 @@ export async function providerPassages(
   const curated = officialEntries[target.slug];
   const declared = target.providerUrl && publicUrl(target.providerUrl);
   const start = curated ? publicUrl(curated) : declared || undefined;
-  if (!start) return { site: undefined, facts: [] as Fact[] };
+  if (!start) {
+    const budget = AbortSignal.any([signal, AbortSignal.timeout(12000)]);
+    try {
+      const identity = await resolveProvider(target.name, budget);
+      if (!sharedSites.has(identity.site)) {
+        const { pages } = await gatherDocs(identity, () => {}, budget);
+        return { site: identity.site, facts: collectEvidence(pages, checkedAt) };
+      }
+    } catch { signal.throwIfAborted(); }
+    return { site: undefined, facts: [] as Fact[] };
+  }
   const site = siteOf(start);
   const shared = sharedSites.has(site);
   const allowed = (url: URL) => siteOf(url) === site && isDocPath(url);

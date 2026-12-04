@@ -34,6 +34,22 @@ test("a provider-designated current manual supplies missing first-test steps", (
   assert.match(complete.steps.find(s => s.id === "test")!.action, /\/me/);
   assert.equal(complete.effort.kind, "estimate");
 });
+
+test("registration, consent and token endpoints outrank incidental parameter descriptions", () => {
+  const page = parseDoc("https://docs.fixture.org/oauth", [
+    "# OAuth", "OAuth applications request access on behalf of a user.",
+    "## Parameters", "redirect_uri must match the one used when registering the application.",
+    "## Client registration", "Register your web application using POST /api/v1/apps to obtain its client ID.",
+    "## Authorize the user", "To authorize a user, request GET /oauth/authorize in a browser.",
+    "## Token exchange", "Use POST /oauth/token with the authorization code to obtain an access token.",
+    "## Verify the grant", "Identify the signed-in user with GET /api/v1/accounts/verify_credentials.",
+  ].join("\n\n"), "text/markdown");
+  const guide = deriveGuide(identity, "", collectEvidence([page], checkedAt), checkedAt);
+  for (const [id, expected] of [["registration", "POST /api/v1/apps"], ["consent", "GET /oauth/authorize"],
+    ["exchange", "POST /oauth/token"], ["test", "/accounts/verify_credentials"]]) {
+    assert.ok(guide.steps.find(s => s.id === id)?.action.includes(expected), id);
+  }
+});
 const identity = {
   name: "Parchment",
   site: "parchment.com",

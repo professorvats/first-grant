@@ -135,7 +135,7 @@ export function deriveGuide(
   for (const step of steps) {
     const fact = byKind.get(step.id);
     if (fact && ["consent", "exchange", "test", "pkce", "permissions", "redirect"].includes(step.id)) {
-      step.action = fact.excerpt + " " + step.action;
+      step.action = fact.excerpt.replace(/[:.]?$/, ".") + " " + step.action;
     }
   }
   const missing = ["registration", "consent", "exchange", "test"].filter(id => !byKind.has(id));
@@ -186,6 +186,11 @@ export function deriveGuide(
     );
   const registration = byKind.get("registration");
   if (steps[0]?.id === "registration" && registration) {
+    const registerEndpoint = registration.excerpt.match(/\bPOST\s+(\/[\w./-]+)/i);
+    if (registerEndpoint) {
+      steps[0].action = "Register the web client using POST " + registerEndpoint[1] + " on your target provider server. Follow the cited method for required fields and use your application's callback URL.";
+      steps[0].doneWhen = "The target server returns a client ID for the application and its callback.";
+    }
     const useful = registration.excerpt
       .split(/(?<=[.!?])\s+(?=[A-Z])/)
       .find((s) =>
@@ -193,7 +198,7 @@ export function deriveGuide(
           s,
         ),
       );
-    if (useful && useful.length <= 280)
+    if (!registerEndpoint && useful && useful.length <= 280)
       steps[0].action =
         useful
           .replace(/^To do so, (?:first )?/i, "")

@@ -155,8 +155,13 @@ export function collectEvidence(pages: Doc[], checkedAt: string): Fact[] {
           const recommended = rule.kind === "pkce" && /PKCE.*recommend/i.test(block.heading) &&
             /method.{0,40}recommends|recommend.{0,35}(?:authorization code|PKCE)/i.test(text) && !/implicit/i.test(text);
           const tokenPost = rule.kind === "exchange" && /\bPOST\b/i.test(text) &&
-            /https:\/\/[\w.-]+\.[a-z]+\/[^\s]*\/(?:access_)?token\b/i.test(text) && !/refresh|revoke|introspect/i.test(text);
-          if ((!rule.content.test(text) && !identityRead && !approval && !recommended && !tokenPost) || differentFlow.test(text)) continue;
+            /(?:https:\/\/[\w.-]+\.[a-z]+)?\/[\w./-]*\/(?:access_)?token\b/i.test(text) &&
+            /authorization code|access.token|form-urlencoded/i.test(text) && !/refresh|revoke|introspect/i.test(text);
+          const createClient = rule.kind === "registration" &&
+            /\bPOST\s+(?:https:\/\/[\w.-]+)?\/[\w./-]*\/(?:apps|clients|applications|register)\b/i.test(text) &&
+            /register|creat|client.id/i.test(text);
+          const authorizeUser = rule.kind === "consent" && /GET\s+\/[\w./-]*authorize\b/i.test(text) && /user|browser/i.test(text);
+          if ((!rule.content.test(text) && !identityRead && !approval && !recommended && !tokenPost && !createClient && !authorizeUser) || differentFlow.test(text)) continue;
           if (/https?:\/\/[\w-]+(?:\/|\s|$)/i.test(text)) continue;
           if (
             rule.kind === "test" &&
@@ -205,7 +210,7 @@ export function collectEvidence(pages: Doc[], checkedAt: string): Fact[] {
             continue;
           if (
             rule.kind === "registration" &&
-            /\b(?:create a link|callback|redirect uri|example, you could|http 201)\b/i.test(
+            /\b(?:create a link|callback|redirect[ _-]uri|example, you could|http 201)\b/i.test(
               text,
             ) &&
             !/register (?:your|an?) app/i.test(text)
@@ -213,6 +218,7 @@ export function collectEvidence(pages: Doc[], checkedAt: string): Fact[] {
             continue;
           let score = /oauth|authoriz/.test(pageContext.toLowerCase()) ? 3 : 0;
           if (identityRead) score += 18;
+          if (createClient || authorizeUser || tokenPost) score += 22;
           if (manuals.has(page.url)) score += 6;
           if (recommended) score += 8;
           if (rule.kind === "registration" && /first step|register (?:an?|your) application (?:on|at|in)/i.test(text)) score += 12;

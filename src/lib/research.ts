@@ -38,6 +38,12 @@ export async function researchGuide(
       ".",
   );
   const { pages, followup } = await gatherDocs(identity, onProgress, budget);
+  if (!identity.slug && /^https:\/\//i.test(query)) {
+    const title = pages.find(p => p.url === identity.entry.href)?.title ?? "";
+    const brand = title.split(/\s+[|–—-]\s+/).at(-1)?.replace(/\s+(?:developer\s+)?(?:documentation|docs|API)$/i, "").trim();
+    const key = brand?.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (brand && key && key.length >= 4 && identity.site.split(".")[0].includes(key)) identity.name = brand;
+  }
   let facts = collectEvidence(pages, checkedAt);
   const missing = ["registration", "consent", "exchange", "test"].filter(kind => !facts.some(f => f.kind === kind));
   if (

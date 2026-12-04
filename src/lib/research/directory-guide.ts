@@ -154,7 +154,10 @@ export function composeDirectoryGuide(
     );
   function providerSource(kind: string) {
     const fact = facts.find((f) => f.kind === kind);
-    if (fact)
+    if (fact) {
+      const clauses = fact.excerpt.split(/;\s*(?:however,\s*)?|(?<=[.!?])\s+/);
+      const routeText = kind === "pilot" ? clauses.find(s => /pilot|early customers/i.test(s)) :
+        kind === "commercial" ? clauses.find(s => /commercial/i.test(s)) : undefined;
       return addSource(
         "provider-" + kind,
         "Provider documentation · " + fact.title,
@@ -168,8 +171,9 @@ export function composeDirectoryGuide(
                   /PKCE|proof key for code exchange/i.test(sentence) &&
                   /requir|must|recommend|should|mandatory/i.test(sentence),
               ) ?? fact.excerpt)
-          : fact.excerpt,
+          : routeText ?? fact.excerpt,
       );
+    }
   }
   const providerRegistration =
     !managed && perUser ? providerSource("registration") : undefined;
@@ -456,8 +460,11 @@ export function composeDirectoryGuide(
     id: "launch",
     phase: "Customer launch",
     owner: "Developer",
-    title: managed ? "Confirm the managed app can be installed" : "Check the approval path for this release",
-    action: review ? facts.find(f => f.kind === reviewKind)!.excerpt : managed
+    title: managed ? "Confirm the managed app can be installed" :
+      launchRoute === "own-pilot" ? "Confirm eligibility for the customer pilot" :
+      launchRoute === "own-commercial" ? "Prepare the commercial distribution review" : "Check the approval path for this release",
+    action: review ? (launchRoute === "own-pilot" ? "Use the provider’s pilot distribution instructions for your first external workspace. " :
+      launchRoute === "own-commercial" ? "Open the provider’s commercial distribution requirements and prepare the submission. " : "") + review.excerpt : managed
       ? "Composio supplies the registration. Confirm the managed configuration covers your feature, then ask the customer workspace owner to try an installation."
       :
       "Give " +

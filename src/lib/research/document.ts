@@ -1,7 +1,10 @@
 import { load } from "cheerio/slim";
 import { publicUrl } from "./network";
+import { indexApiSpec } from "./operation-permission";
 
 export interface Doc {
+  api?: ReturnType<typeof indexApiSpec>;
+  specUrl?: string;
   url: string;
   title: string;
   links: { url: string; title: string; currentManual?: boolean }[];
@@ -59,7 +62,7 @@ export function parseDoc(url: string, body: string, mime: string): Doc {
       previous.text += " " + text;
       return;
     }
-    if (text.length < 24 || text.length > 4000) return;
+    if ((text.length < 24 && !/^GET \/\S+$/.test(text)) || text.length > 4000) return;
     if (!doc.blocks.some(block => block.text === text && block.sectionPath === sectionPath)) {
       doc.blocks.push({ heading, text, sectionPath, anchor });
     }
@@ -84,13 +87,20 @@ export function parseDoc(url: string, body: string, mime: string): Doc {
             "\n\n" +
             chapter.description,
         );
-      return parseDoc(url, chapters.join("\n\n"), "text/markdown; openapi");
+      const manual = parseDoc(url, chapters.join("\n\n"), "text/markdown; openapi");
+      manual.api = indexApiSpec(spec);
+      return manual;
     } catch {
       return doc;
     }
   }
   if (mime.includes("html")) {
     const $ = load(body);
+    const embedded = $("redoc[spec-url]").first().attr("spec-url");
+    if (embedded) {
+      addLink(embedded, "OpenAPI specification");
+      doc.specUrl = doc.links[0]?.url;
+    }
     doc.title = clean(
       $("title").first().text() || $("h1").first().text() || doc.title,
     ).slice(0, 180);
@@ -114,7 +124,7 @@ export function parseDoc(url: string, body: string, mime: string): Doc {
       }
       const value = clean(node.text());
       if (/^h[1-6]$/.test(el.tagName)) {
-        setHeading(Number(el.tagName[1]), value, $(el).attr("id"));
+        setHeading(Number(el.tagName[1]), value, $(el).attr("id") ?? $(el).closest("[id]").attr("id"));
       } else {
         addText(value);
       }
@@ -153,6 +163,10 @@ export function parseDoc(url: string, body: string, mime: string): Doc {
           doc.title = heading;
       } else if (!line || line.startsWith("|")) {
         flush();
+        const cells = line.split("|").map(cell => cell.trim().replace(/\x60/g, ""));
+        if (/permission|scopes?/i.test(heading) && cells.length === 4 && /^[\w:.-]+$/.test(cells[1]) && /[a-z]/i.test(cells[2])) {
+          addText(cells[1] + " · " + cells[2]);
+        }
       } else if (/^[-*] |^\d+\. /.test(line)) {
         flush();
         paragraph = [line.replace(/^[-*] |^\d+\. /, "")];
@@ -167,6 +181,7 @@ export function parseDoc(url: string, body: string, mime: string): Doc {
 export function rankLink(url: string, title: string, review = false): number {
   const target = new URL(url);
   const text = (target.pathname + " " + title).toLowerCase();
+  if (/openapi(?:[-.\w]*)\.json$/i.test(target.pathname) || /^OpenAPI specification$/i.test(title)) return 23;
   if (
     /\.(jpg|png|svg|css|js|pdf|zip|mp4|xml)$/i.test(target.pathname) ||
     /\/api\/v\d\/|changelog|blog|community|forum|support\/tickets|\/login\b|\/signin\b/.test(

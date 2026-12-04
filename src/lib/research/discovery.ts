@@ -227,7 +227,7 @@ export async function gatherDocs(
       const result = await download(url.href, signal, allowed);
       if (pages.some((page) => page.url === result.url)) return;
       const page = parseDoc(result.url, result.body, result.mime);
-      if (!page.blocks.length && !page.links.length) return;
+      if (!page.blocks.length && !page.links.length && !page.api) return;
       pages.push(page);
       if (
         identityEntry ||

@@ -6,6 +6,7 @@ import { collectEvidence } from "./research/evidence";
 import { deriveGuide } from "./research/extractive";
 import { checkRegistrationEntry } from "./research/registration-check";
 import { refineGuide } from "./research/model";
+import { applyFirstRead, resolveFirstRead } from "./research/operation-permission";
 
 export { ProviderIdentityError } from "./research/discovery";
 
@@ -58,6 +59,14 @@ export async function researchGuide(
     facts = collectEvidence(pages, checkedAt);
   }
   abort.throwIfAborted();
+  const read = resolveFirstRead(pages, undefined, facts.find(f => f.kind === "test")?.excerpt);
+  if (read) {
+    facts = [...facts.filter(f => f.kind !== "test"), { ...read.endpoint, id: "provider-first-call",
+      title: read.endpoint.section, checkedAt, kind: "test" }];
+    const brand = pages.find(p => p.api)?.api?.title.replace(/\s+API(?:\s+Documentation)?$/i, "").trim();
+    if (!identity.slug && brand && brand.length >= 3 && identity.site.split(".")[0].includes(brand.toLowerCase()))
+      identity.name = brand;
+  }
   onProgress(
     "Checking " +
       facts.length +
@@ -73,5 +82,5 @@ export async function researchGuide(
     );
   }
   abort.throwIfAborted();
-  return checkRegistrationEntry(guide, pages, identity.site, budget, onProgress);
+  return checkRegistrationEntry(applyFirstRead(guide, read), pages, identity.site, budget, onProgress);
 }

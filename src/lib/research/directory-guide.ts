@@ -1,6 +1,7 @@
 import type { DirectoryResearchTarget } from "../directory-types";
 import type { Finding, Guide, Source, Step } from "../types";
 import type { Fact } from "./evidence";
+import { applyFirstRead, resolveFirstRead, type FirstRead } from "./operation-permission";
 import { ProviderIdentityError } from "./discovery";
 import {
   documentUrls,
@@ -44,6 +45,7 @@ export function composeDirectoryGuide(
   requestedScenario: string,
   checkedAt: string,
   launchRoute: "external-web" | "own-pilot" | "own-commercial" = "external-web",
+  read?: FirstRead,
 ): Guide {
   const methods = target.oauthMethods;
   const path =
@@ -415,7 +417,7 @@ export function composeDirectoryGuide(
         (operation
           ? "Inspect the inputs and scopes for " +
             operation.slug +
-            ". Run it against data you control using the test connection."
+            ". Its minimum permission is unconfirmed. Check the provider’s endpoint documentation before running it against data you control."
           : "Select a read-only operation the provider documents and run it against a resource you control."),
       doneWhen:
         "The response identifies or returns the expected test resource using the intended identity.",
@@ -511,7 +513,7 @@ export function composeDirectoryGuide(
       alternative.map((m) => labels[m] ?? m).join(", ") +
       ", which uses a separate configuration."
     : "";
-  return {
+  const guide: Guide = {
     versionId: crypto.randomUUID(),
     slug: "composio-" + target.slug.replace(/_/g, "-"),
     provider: name,
@@ -583,6 +585,7 @@ export function composeDirectoryGuide(
           : "Provider review: ask the review team for the turnaround for this distribution route. Customer admin: confirm the install policy and expected response separately.",
         ),
   };
+  return perUser && path === "OAUTH2" ? applyFirstRead(guide, read) : guide;
 }
 
 export async function researchDirectoryGuide(
@@ -613,7 +616,7 @@ export async function researchDirectoryGuide(
           "."
       : "The live toolkit could not be confirmed. Checking provider references against the saved directory entry.",
   );
-  const { site, facts } = await providerPassages(
+  const { site, pages, facts } = await providerPassages(
     target,
     docs,
     signal,
@@ -623,11 +626,14 @@ export async function researchDirectoryGuide(
   onProgress(
     "Checking source attribution, authentication method and the steps that need a developer.",
   );
-  const guide = composeDirectoryGuide(target, docs, site, facts, scenario, checkedAt);
+  const read = docs.page?.operation && resolveFirstRead(pages, docs.page.operation.title);
+  const compose = (route?: "own-pilot" | "own-commercial") =>
+    composeDirectoryGuide(target, docs, site, facts, scenario, checkedAt, route, read);
+  const guide = compose();
   if (guide.steps.some(s => s.id === "authorize") && (docs.page?.setup || facts.some(f => f.kind === "registration"))) {
     for (const [kind, route] of [["pilot", "own-pilot"], ["commercial", "own-commercial"]] as const) {
       if (facts.some(f => f.kind === kind))
-        alternatives?.push(composeDirectoryGuide(target, docs, site, facts, scenario, checkedAt, route));
+        alternatives?.push(compose(route));
     }
   }
   return guide;

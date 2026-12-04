@@ -16,6 +16,7 @@ const ownToolsManual =
 // A shared identity service or API host alone cannot identify the product being integrated.
 // These entry points are pointers; every provider claim still needs a retrieved passage.
 const officialEntries: Record<string, string> = {
+  todoist: "https://developer.todoist.com/llms.txt",
   googlecalendar: "https://developers.google.com/workspace/calendar/api/auth",
   googledocs: "https://developers.google.com/workspace/docs/api/auth",
   googledrive:
@@ -199,10 +200,10 @@ export async function providerPassages(
       const identity = await resolveProvider(target.name, budget);
       if (!sharedSites.has(identity.site)) {
         const { pages } = await gatherDocs(identity, () => {}, budget);
-        return { site: identity.site, facts: collectEvidence(pages, checkedAt) };
+        return { site: identity.site, pages, facts: collectEvidence(pages, checkedAt) };
       }
     } catch { signal.throwIfAborted(); }
-    return { site: undefined, facts: [] as Fact[] };
+    return { site: undefined, pages: [] as Doc[], facts: [] as Fact[] };
   }
   const site = siteOf(start);
   const shared = sharedSites.has(site);
@@ -234,7 +235,7 @@ export async function providerPassages(
     try {
       const r = await download(url, signal, allowed);
       const doc = parseDoc(r.url, r.body, r.mime);
-      if (doc.blocks.length && !pages.some((p) => p.url === doc.url))
+      if ((doc.blocks.length || doc.links.length || doc.api) && !pages.some((p) => p.url === doc.url))
         pages.push(doc);
     } catch {
       signal.throwIfAborted();
@@ -258,7 +259,15 @@ export async function providerPassages(
         );
       })
       .sort((a, b) => rankLink(b.url, b.title) - rankLink(a.url, a.title));
-    const urls = new Set([...(policy ? [policy.url] : []), ...follow.map(l => l.url)]);
+    const resource = docs.page?.operation?.title.replace(/^(?:list|get|retrieve)\s+(?:all\s+)?/i, "").toLowerCase();
+    const links = pages.flatMap(p => p.links).filter(l => {
+      const url = publicUrl(l.url);
+      return url && allowed(url) && !targets.has(url.href);
+    });
+    const byTitle = (test: (s: string) => boolean) => links.filter(l => test(l.title.toLowerCase()))
+      .sort((a, b) => a.url.length - b.url.length)[0]?.url;
+    const references = [byTitle(t => t === "openapi specification"), byTitle(t => t === resource), byTitle(t => t === "authorization")];
+    const urls = new Set([...(policy ? [policy.url] : []), ...references.filter((s): s is string => !!s), ...follow.map(l => l.url)]);
     await Promise.all([...urls].slice(0, 3).map(fetchPage));
   }
   const facts = collectEvidence(pages, checkedAt).filter(
@@ -267,7 +276,7 @@ export async function providerPassages(
         f.title + " " + f.section + " " + new URL(f.url).pathname,
       ) && !/sign in with|single.sign.on|provider login/i.test(f.title),
   );
-  return { site, facts };
+  return { site, pages, facts };
 }
 
 function isProductReference(

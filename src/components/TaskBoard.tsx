@@ -55,11 +55,17 @@ import {
   overrideLinearPreparation,
 } from "@/lib/linear-draft-progress";
 import type { Guide, Step } from "@/lib/types";
+import { BoardAgent, type BoardAgentState } from "./BoardAgent";
 import styles from "./TaskBoard.module.css";
 
 const serverSnapshot = () => null;
 
-type BoardProps = { guide: Guide; onShowStep: (id: string) => void };
+type BoardProps = {
+  guide: Guide;
+  agent: BoardAgentState;
+  onShowStep: (id: string) => void;
+  onConfigure: () => void;
+};
 
 export function TaskBoard(props: BoardProps) {
   return <Board key={props.guide.versionId} {...props} />;
@@ -193,12 +199,14 @@ export function TaskAdvance({
   );
 }
 
-function Board({ guide, onShowStep }: BoardProps) {
+function Board({ guide, agent, onShowStep, onConfigure }: BoardProps) {
   const [selectedGroup, setActiveGroup] = useState<TaskStatus>();
-  const { statuses, verified, setStatus, sessionOnly } = useTaskProgress(
-    guide,
-    setActiveGroup,
-  );
+  const {
+    statuses: savedStatuses,
+    verified,
+    setStatus,
+    sessionOnly,
+  } = useTaskProgress(guide, setActiveGroup);
   const [dragging, setDragging] = useState<string | null>(null);
   const [insertion, setInsertion] = useState<Insertion | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -225,11 +233,43 @@ function Board({ guide, onShowStep }: BoardProps) {
   }, []);
   const heading = useId();
   const dndId = useId();
+  const runtimeStep = agent.runtimeStep;
+  const activeCheckId =
+    runtimeStep?.id ?? (agent.linear && agent.running ? "prepare" : undefined);
+  const checkStatus: TaskStatus = agent.running
+    ? "in-progress"
+    : agent.result?.status === "verified" ||
+        (!agent.result && activeCheckId && verified.has(activeCheckId))
+      ? "done"
+      : "todo";
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    if (agent.running) setActiveGroup("in-progress");
+    else if (wasRunning.current && agent.result) {
+      const completed = agent.result.status === "verified" ? "done" : "todo";
+      setActiveGroup((selected) =>
+        selected === "in-progress" ? completed : selected,
+      );
+    }
+    wasRunning.current = agent.running;
+  }, [agent.running, agent.result]);
+  const checkLabel = agent.running
+    ? "Checking"
+    : checkStatus === "done"
+      ? "Verified"
+      : agent.result
+        ? "Retry needed"
+        : "Ready";
+  const statuses = useMemo(() => {
+    if (!activeCheckId) return savedStatuses;
+    return new Map(savedStatuses).set(activeCheckId, checkStatus);
+  }, [savedStatuses, activeCheckId, checkStatus]);
   const activeGroup = selectedGroup ?? initialTaskGroup(statuses);
-  const steps = useMemo(
-    () => new Map(guide.steps.map((step) => [step.id, step])),
-    [guide.steps],
-  );
+  const steps = useMemo(() => {
+    const all = new Map(guide.steps.map((step) => [step.id, step]));
+    if (runtimeStep) all.set(runtimeStep.id, runtimeStep);
+    return all;
+  }, [guide.steps, runtimeStep]);
   const lanes = useMemo(() => {
     const groups: Record<TaskStatus, Step[]> = {
       todo: [],
@@ -242,7 +282,7 @@ function Board({ guide, onShowStep }: BoardProps) {
     }
     return groups;
   }, [statuses, steps]);
-  const count = guide.steps.length;
+  const count = steps.size;
   const done = lanes.done.length;
   const percent = count ? Math.round((100 * done) / count) : 0;
   const lifted = dragging ? steps.get(dragging) : undefined;
@@ -347,6 +387,13 @@ function Board({ guide, onShowStep }: BoardProps) {
           </div>
         )}
       </header>
+      <BoardAgent
+        guide={guide}
+        agent={agent}
+        statuses={savedStatuses}
+        onShowStep={onShowStep}
+        onConfigure={onConfigure}
+      />
       {count === 0 ? (
         <div className={styles.noTasks}>
           <CheckCheck aria-hidden="true" />
@@ -421,6 +468,8 @@ function Board({ guide, onShowStep }: BoardProps) {
                 status={status}
                 steps={lanes[status]}
                 verified={verified}
+                checkId={activeCheckId}
+                checkLabel={checkLabel}
                 selected={activeGroup === status}
                 dragging={!!dragging}
                 insertion={insertion}

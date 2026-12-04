@@ -3,14 +3,14 @@ export { publicUrl, siteOf, isPublicAddress } from "../src/lib/research/public-u
 
 // Sites' Worker has only public-internet egress. Give each redirect the same origin
 // and URL checks as the initial request, and never forward cookies or credentials.
-export async function download(value: string, signal: AbortSignal, allowed: (url: URL) => boolean, maxBytes = 2500000) {
+export async function download(value: string, signal: AbortSignal, allowed: (url: URL) => boolean, maxBytes = 2500000, accept = "text/html,text/markdown,text/plain,application/json;q=0.8") {
   const time = AbortSignal.any([signal, AbortSignal.timeout(6500)]);
   let url = publicUrl(value);
   for (let hop = 0; hop < 4; hop++) {
     if (!url || !allowed(url)) throw new Error("URL is outside the provider's public documentation.");
     const response = await fetch(url.href, { redirect: "manual", signal: time, headers: {
       "User-Agent": "FirstGrant/1.0 (public OAuth documentation research)",
-      Accept: "text/html,text/markdown,text/plain,application/json;q=0.8",
+      Accept: accept,
     } });
     if (response.status >= 300 && response.status < 400 && response.headers.has("location")) {
       url = publicUrl(new URL(response.headers.get("location")!, url).href);

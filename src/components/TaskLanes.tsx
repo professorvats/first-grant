@@ -74,20 +74,21 @@ export function LiftedTask({ step }: { step: Step }) {
 function TaskCard({
   step,
   status,
-  verified,
+  fixedLabel,
   insert,
   onOpen,
   onMove,
 }: CardActions & {
   step: Step;
   status: TaskStatus;
-  verified: boolean;
+  fixedLabel?: string;
   insert: boolean;
 }) {
+  const FixedIcon = fixedLabel === "Verified" ? Check : Bot;
   // Geometry stays stable while the insertion line marks the new position.
   const drag = useSortable({
     id: taskId(step.id),
-    disabled: { draggable: verified, droppable: false },
+    disabled: { draggable: !!fixedLabel, droppable: false },
     data: { type: "task", stepId: step.id, status },
   });
   return (
@@ -97,11 +98,11 @@ function TaskCard({
       )}
       <Card
         className={styles.card}
-        style={verified ? { cursor: "default" } : undefined}
+        style={fixedLabel ? { cursor: "default" } : undefined}
         data-lifted={drag.isDragging || undefined}
         onPointerDown={(event) => {
           if (
-            !verified &&
+            !fixedLabel &&
             event.pointerType === "mouse" &&
             !(event.target as Element).closest(
               "[data-task-grip],[role=combobox]",
@@ -111,8 +112,8 @@ function TaskCard({
           }
         }}
       >
-        {verified ? (
-          <Check
+        {fixedLabel ? (
+          <FixedIcon
             aria-hidden="true"
             className="mx-auto mt-1.5 size-4 text-primary"
           />
@@ -144,8 +145,8 @@ function TaskCard({
         </Button>
         <div className={styles.cardFooter}>
           <Owner step={step} />
-          {verified ? (
-            <span className={styles.owner}>Verified</span>
+          {fixedLabel ? (
+            <span className={styles.owner}>{fixedLabel}</span>
           ) : (
             <Select
               value={status}
@@ -211,6 +212,8 @@ export function TaskLane({
   status,
   steps,
   verified,
+  checkId,
+  checkLabel,
   selected,
   dragging,
   insertion,
@@ -220,6 +223,8 @@ export function TaskLane({
   status: TaskStatus;
   steps: Step[];
   verified: ReadonlySet<string>;
+  checkId?: string;
+  checkLabel: string;
   selected: boolean;
   dragging: boolean;
   insertion: Insertion | null;
@@ -256,7 +261,13 @@ export function TaskLane({
               <TaskCard
                 key={step.id}
                 step={step}
-                verified={verified.has(step.id)}
+                fixedLabel={
+                  step.id === checkId
+                    ? checkLabel
+                    : verified.has(step.id)
+                      ? "Verified"
+                      : undefined
+                }
                 status={status}
                 insert={targeted && insertion.before === step.id}
                 onOpen={onOpen}

@@ -157,7 +157,8 @@ async function checkProgress(page, completed, total) {
   await expect(bar).toHaveAttribute("aria-valuenow", String(Math.round(100 * completed / total)));
 }
 
-async function checkFreshBoard(page, steps) {
+async function checkFreshBoard(page, steps, checkId) {
+  const count = steps.length + (checkId ? 1 : 0);
   const verified = steps.filter(step => step.verifiedByResearch === true);
   const board = page.getByRole("region", {name: "Task board", exact: true});
   await expect(board).toBeVisible();
@@ -166,10 +167,17 @@ async function checkFreshBoard(page, steps) {
   for (const [status, label] of Object.entries(statusLabel)) {
     if (usesPicker) await statusPicker.getByRole("button", {name: new RegExp("^" + label)}).click();
     await expect(boardColumn(page, status)).toHaveAccessibleName(label);
-    await expect(boardColumn(page, status).getByRole("button", {name: /^Open /})).toHaveCount(status === "todo" ? steps.length - verified.length : status === "done" ? verified.length : 0);
+    await expect(boardColumn(page, status).getByRole("button", {name: /^Open /})).toHaveCount(status === "todo" ? count - verified.length : status === "done" ? verified.length : 0);
   }
   if (usesPicker) await statusPicker.getByRole("button", {name: /^To do/}).click();
-  await checkProgress(page, verified.length, steps.length);
+  await checkProgress(page, verified.length, count);
+  if (checkId) {
+    const pending = boardColumn(page, "todo").locator('[data-task-id="' + checkId + '"]');
+    await expect(pending).toBeVisible();
+    await expect(pending.getByRole("combobox")).toHaveCount(0);
+    await expect(pending.getByRole("button", {name: /^Drag /})).toHaveCount(0);
+    await verifyOrder(page, "todo", [...steps.filter(step => !step.verifiedByResearch).map(step => step.id), checkId]);
+  }
   for (const step of verified) {
     await expect(page.getByRole("button", {name: "Drag " + step.title, exact: true})).toHaveCount(0);
     await expect(page.getByRole("combobox", {name: "Move " + step.title, exact: true})).toHaveCount(0);
@@ -236,6 +244,124 @@ async function checkLinearVerification(page, base, guide) {
   await checkProgress(page, 0, guide.steps.length);
 }
 
+async function checkLinearBoardAgent(browser, base) {
+  const guide = (await (await fetch(base + "/api/guides/linear-public-v1")).json()).guide;
+  const prepare = guide.steps.find(step => step.id === "prepare");
+  const register = guide.steps.find(step => step.id === "register");
+  const page = await browser.newPage();
+  let recipient;
+  const errors = [];
+  const requests = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("request", request => requests.push(request.url() + " " + (request.postData() || "")));
+  try {
+    await page.goto(base + "/?guide=" + guide.versionId);
+    const run = page.getByRole("button", {name: "Run agent", exact: true});
+    await run.click();
+    await expect(page.locator("[data-agent-run]")).toContainText("OAuth callback URL");
+    await expect(cardIn(page, "todo", prepare)).toBeVisible();
+    await page.getByRole("button", {name: "Open configuration", exact: true}).click();
+    await page.getByLabel("App display name").fill("Issue Reader");
+    await page.getByLabel("Developer or company").fill("Issue Reader Tools");
+    await page.getByLabel("Public homepage").fill("https://reader.example");
+    await page.getByLabel("OAuth callback URL").fill("https://reader.example/oauth/return");
+
+    // Run from the board before anyone has pressed the form's Validate button.
+    await page.getByRole("tab", {name: "Tasks", exact: true}).click();
+    await expect(cardIn(page, "todo", prepare)).toBeVisible();
+    await run.click();
+    await expect(cardIn(page, "done", prepare)).toBeVisible();
+    await expect(cardIn(page, "todo", register)).toBeVisible();
+    await checkProgress(page, 1, guide.steps.length);
+    const handoff = page.getByRole("link", {name: "Review in Linear", exact: true});
+    await expect(handoff).toBeVisible();
+    const providerURL = new URL(await handoff.getAttribute("href"));
+    assert.equal(providerURL.origin + providerURL.pathname, "https://linear.app/settings/api/applications/new");
+    const manifest = JSON.parse(providerURL.searchParams.get("manifest"));
+    assert.equal(manifest.distribution, "public");
+    assert.equal(manifest.oauth.client_name, "Issue Reader");
+    assert.deepEqual(manifest.oauth.redirect_uris, ["https://reader.example/oauth/return"]);
+    assert.ok(requests.every(request => !request.includes("reader.example")), "The board must keep draft data in this tab");
+    const shared = await sharedGuideUrl(page, base);
+    recipient = await browser.newPage();
+    await recipient.goto(shared);
+    await expect(cardIn(recipient, "todo", prepare)).toBeVisible();
+    await expect(cardIn(recipient, "todo", register)).toBeVisible();
+    await recipient.getByRole("button", {name: "Run agent", exact: true}).click();
+    await expect(recipient.getByRole("button", {name: "Open configuration", exact: true})).toBeVisible();
+    await expect(recipient.getByRole("link", {name: "Review in Linear", exact: true})).toHaveCount(0);
+    assert.deepEqual(errors, []);
+  } finally {
+    await recipient?.close();
+    await page.close();
+  }
+}
+
+async function checkLiveDriveBoardAgent(browser, base) {
+  const id = "drive-picked-v1";
+  const path = "/api/guides/" + id + "/agent";
+  const page = browser && await browser.newPage();
+  let recipient;
+  try {
+    let result;
+    if (page) {
+      await page.goto(base + "/?guide=" + id);
+      const guide = (await (await fetch(base + "/api/guides/" + id)).json()).guide;
+      await checkFreshBoard(page, guide.steps, "agent-check-drive");
+      const response = page.waitForResponse(r => new URL(r.url()).pathname === path && r.request().method() === "POST");
+      await page.getByRole("button", {name: "Run agent", exact: true}).click();
+      const reply = await response;
+      assert.equal(reply.status(), 200);
+      result = await reply.json();
+      await expect(boardColumn(page, "done").locator('[data-task-id="agent-check-drive"]')).toBeVisible();
+      await expect(boardColumn(page, "todo").locator('[data-task-id="register"]')).toBeVisible();
+      await checkProgress(page, 1, guide.steps.length + 1);
+      const shared = await sharedGuideUrl(page, base);
+      recipient = await browser.newPage();
+      await recipient.goto(shared);
+      await checkFreshBoard(recipient, guide.steps, "agent-check-drive");
+    } else {
+      const reply = await fetch(base + path, { method: "POST" });
+      assert.equal(reply.status, 200);
+      result = await reply.json();
+    }
+    assert.equal(result.versionId, id);
+    assert.equal(result.result.status, "verified", result.result.message);
+    assert.match(result.result.message, /drive\.file/);
+    assert.match(result.result.message, /files\.get/);
+    assert.ok(Number.isFinite(Date.parse(result.result.checkedAt)));
+    assert.equal(new URL(result.result.url).hostname, "www.googleapis.com");
+    console.log("The board agent verified drive.file against Google's live files.get discovery metadata.");
+  } finally {
+    await recipient?.close();
+    await page?.close();
+  }
+}
+
+async function checkLiveBufferBoardAgent(base) {
+  const response = await fetch(base + "/api/research", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({query: "Buffer", toolkitSlug: "buffer", refresh: true}),
+  });
+  assert.equal(response.status, 200);
+  const events = (await response.text()).trim().split("\n").map(line => JSON.parse(line));
+  const complete = events.at(-1);
+  assert.equal(complete.type, "complete", complete.message);
+  const path = base + "/api/guides/" + complete.versionId;
+  const original = (await (await fetch(path)).json()).guide;
+  assert.equal(original.toolkitSlug, "buffer");
+  const run = await fetch(path + "/agent", {method: "POST"});
+  assert.equal(run.status, 200);
+  const proof = (await run.json()).result;
+  assert.equal(proof.status, "verified", proof.message);
+  assert.match(proof.message, /OAuth/i);
+  assert.match(proof.message, /sign.in|log.in/i);
+  assert.equal(proof.handoffStepId, "register");
+  assert.equal(proof.handoffUrl, "https://publish.buffer.com/settings/api");
+  assert.ok(Number.isFinite(Date.parse(proof.checkedAt)));
+  assert.deepEqual((await (await fetch(path)).json()).guide, original);
+  console.log("Buffer's live check confirmed OAuth ownership and observed the sign-in handoff for registration.");
+}
 async function checkTaskDetails(page, status, step) {
   await cardIn(page, status, step).click();
   const sheet = page.getByRole("dialog");
@@ -265,14 +391,15 @@ async function sharedGuideUrl(page, base) {
   return href;
 }
 
-async function checkBoardWorkflow(page, browser, base, guide) {
+async function checkBoardWorkflow(page, browser, base, guide, checkId) {
+  const count = guide.steps.length + 1;
   const [first, second] = guide.steps;
   assert.ok(first && second);
   await page.goto(base + "/?guide=" + guide.versionId);
-  await checkFreshBoard(page, guide.steps);
+  await checkFreshBoard(page, guide.steps, checkId);
   await checkTaskDetails(page, "todo", first);
   const ids = guide.steps.map(step => step.id);
-  const customOrder = [second.id, first.id, ...ids.slice(2)];
+  const customOrder = [second.id, first.id, ...ids.slice(2), checkId];
   const key = "first-grant:checklist:" + guide.versionId;
   const snapshot = () => page.evaluate(key => localStorage.getItem(key), key);
   const firstCard = boardColumn(page, "todo").locator("[data-task-id]").first();
@@ -292,26 +419,26 @@ async function checkBoardWorkflow(page, browser, base, guide) {
   assert.equal(await snapshot(), beforeCancel, "Dropping outside the board must preserve saved progress");
   const thirdCard = boardColumn(page, "todo").locator("[data-task-id]").nth(2);
   await dragWithKeyboard(page, second, "ArrowDown", thirdCard);
-  await verifyOrder(page, "todo", ids);
+  await verifyOrder(page, "todo", [...ids, checkId]);
   await dragWithKeyboard(page, first, "ArrowRight", boardColumn(page, "in-progress"));
   await expect(cardIn(page, "in-progress", first)).toBeVisible();
-  await checkProgress(page, 0, guide.steps.length);
+  await checkProgress(page, 0, count);
   await dragWithMouse(page, first, emptyLane("done"));
   await expect(cardIn(page, "done", first)).toBeVisible();
   await moveTaskWithKeyboard(page, second, "in-progress");
-  await checkProgress(page, 1, guide.steps.length);
+  await checkProgress(page, 1, count);
 
   await page.reload();
   await expect(cardIn(page, "done", first)).toBeVisible();
   await expect(cardIn(page, "in-progress", second)).toBeVisible();
-  await checkProgress(page, 1, guide.steps.length);
+  await checkProgress(page, 1, count);
 
   const sharedUrl = await sharedGuideUrl(page, base);
   const recipient = await browser.newPage();
   try {
     await recipient.goto(sharedUrl);
     await expect(recipient.getByRole("heading", {name: guide.provider + " OAuth guide", exact: true})).toBeVisible();
-    await checkFreshBoard(recipient, guide.steps);
+    await checkFreshBoard(recipient, guide.steps, checkId);
   } finally { await recipient.close(); }
 
   // Users of the previous board already have two kinds of progress and no saved order.
@@ -321,7 +448,7 @@ async function checkBoardWorkflow(page, browser, base, guide) {
   await page.reload();
   await verifyOrder(page, "in-progress", [first.id]);
   await verifyOrder(page, "done", [second.id]);
-  await checkProgress(page, 1, guide.steps.length);
+  await checkProgress(page, 1, count);
   await moveTask(page, first, "todo");
   await expect.poll(async () => JSON.parse(await snapshot()).version).toBe(3);
 
@@ -332,15 +459,15 @@ async function checkBoardWorkflow(page, browser, base, guide) {
   await page.reload();
   await expect(cardIn(page, "done", second)).toBeVisible();
   await expect(cardIn(page, "todo", first)).toBeVisible();
-  await checkProgress(page, 1, guide.steps.length);
+  await checkProgress(page, 1, count);
   await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key)), key))
     .toEqual({version: 3, order: ids, inProgress: [], done: [second.id]});
 
   await moveFromTaskDetails(page, first, "todo", "Start task", "in-progress");
   await moveFromTaskDetails(page, first, "in-progress", "Mark done", "done");
-  await checkProgress(page, 2, guide.steps.length);
+  await checkProgress(page, 2, count);
   await moveFromTaskDetails(page, first, "done", "Reopen task", "in-progress");
-  await checkProgress(page, 1, guide.steps.length);
+  await checkProgress(page, 1, count);
 
   await page.getByRole("tab", {name: "Setup details", exact: true}).click();
   await expect(page.getByRole("tabpanel", {name: "Setup details"})).toBeVisible();
@@ -409,17 +536,18 @@ try {
     await link.waitFor();
     assert.equal(new URL(await link.getAttribute("href")).hostname, "linear.app");
     await checkLinearVerification(page, base, (await (await fetch(base + "/api/guides/linear-private-v1")).json()).guide);
+    await checkLinearBoardAgent(browser, base);
     const {guide: notionGuide} = await (await fetch(base + "/api/guides/notion-direct-v1")).json();
-    await checkBoardWorkflow(page, browser, base, notionGuide);
+    await checkBoardWorkflow(page, browser, base, notionGuide, "agent-check-notion");
     assert.deepEqual(errors, []);
     const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     await mobile.goto(base + "/?guide=drive-whole-v1");
     const {guide: mobileGuide} = await (await fetch(base + "/api/guides/drive-whole-v1")).json();
-    await checkFreshBoard(mobile, mobileGuide.steps);
+    await checkFreshBoard(mobile, mobileGuide.steps, "agent-check-drive");
     assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Mobile task board overflows viewport");
     await dragWithTouch(mobile, mobileGuide.steps[0], "in-progress");
     await moveTask(mobile, mobileGuide.steps[0], "done");
-    await checkProgress(mobile, 1, mobileGuide.steps.length);
+    await checkProgress(mobile, 1, mobileGuide.steps.length + 1);
     await moveTask(mobile, mobileGuide.steps[0], "in-progress");
     await checkTaskDetails(mobile, "in-progress", mobileGuide.steps[0]);
     await mobile.getByRole("button", { name: "Open navigation" }).click();
@@ -442,13 +570,15 @@ try {
       assert.ok((await pointIn(stickyTab)).y < 70, "The drop target should be pinned near the viewport top");
       await dragWithTouch(scrolledPhone, last, "in-progress", true);
       await verifyOrder(scrolledPhone, "in-progress", [last.id]);
-      await verifyOrder(scrolledPhone, "todo", mobileGuide.steps.slice(0, -1).map(step => step.id));
+      await verifyOrder(scrolledPhone, "todo", [...mobileGuide.steps.slice(0, -1).map(step => step.id), "agent-check-drive"]);
     } finally {
       await scrolledPhone.close();
     }
     console.log("Browser passed mouse and touch dragging on fresh and scrolled boards, persistent ordering, cancellation, menu and sheet actions, legacy migration, shared progress isolation, SPA navigation and Linear handoff.");
   }
   if (process.argv.includes("--live")) {
+    await checkLiveDriveBoardAgent(browser, base);
+    await checkLiveBufferBoardAgent(base);
     const query = "https://developers.asana.com/docs/oauth";
     let output;
     if (browser) {
@@ -502,7 +632,7 @@ try {
       const versionId = new URL(page.url()).searchParams.get("guide");
       const { guide } = await (await fetch(base + "/api/guides/" + versionId)).json();
       assert.ok(guide.steps.length > 0);
-      await checkFreshBoard(page, guide.steps);
+      await checkFreshBoard(page, guide.steps, "agent-check-toolkit");
       const verified = guide.steps.filter(step => step.verifiedByResearch);
       assert.ok(verified.length, "Dropbox research should verify at least one public artifact");
       await cardIn(page, "done", verified[0]).click();
@@ -513,7 +643,7 @@ try {
       await expect(page.getByRole("dialog").getByRole("button",{name:"Reopen task"})).toHaveCount(0);
       await page.keyboard.press("Escape");
       await moveTask(page, guide.steps.find(step => !step.verifiedByResearch), "done");
-      await checkProgress(page, verified.length + 1, guide.steps.length);
+      await checkProgress(page, verified.length + 1, guide.steps.length + 1);
       const sharedUrl = await sharedGuideUrl(page, base);
       assert.equal(guide.toolkitSlug, "dropbox");
       assert.ok(guide.sources.some(source => new URL(source.url).hostname === "docs.composio.dev"));
@@ -527,7 +657,7 @@ try {
       const shared = await browser.newPage();
       await shared.goto(sharedUrl);
       await shared.getByRole("heading", { name: "Dropbox OAuth guide" }).waitFor();
-      await checkFreshBoard(shared, guide.steps);
+      await checkFreshBoard(shared, guide.steps, "agent-check-toolkit");
       await shared.close();
       await page.close();
       console.log("A directory selection generated a Dropbox task board in place, reopened the saved version, and worked in a new browser context.");

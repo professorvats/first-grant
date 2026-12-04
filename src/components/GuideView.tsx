@@ -43,6 +43,7 @@ import { linearSeedDistribution } from "../lib/linear-draft-progress";
 import { RegistrationOptions } from "./OAuthProcess";
 import { ProviderMark } from "./ProviderMark";
 import { TaskAdvance, TaskBoard } from "./TaskBoard";
+import { AgentReceipt, useBoardAgent } from "./BoardAgent";
 import styles from "./GuideView.module.css";
 
 type GuideProps = {
@@ -238,9 +239,11 @@ function GuideDetails({
   const focusTarget = useRef<HTMLElement | null>(null);
   const sourceNodes = useRef(new Map<string, HTMLElement>());
   const configTab = useRef<HTMLButtonElement>(null);
-  const step = guide.steps.find((item) => item.id === stepId);
-  const action = step && firstStepLink(guide, step);
-  const verifiedTask = guide.origin === "research" && step?.verifiedByResearch === true;
+  const agent = useBoardAgent(guide);
+  const runtimeTask = !!agent.runtimeStep && agent.runtimeStep.id === stepId;
+  const step = runtimeTask ? agent.runtimeStep : guide.steps.find((item) => item.id === stepId);
+  const action = !runtimeTask && step && firstStepLink(guide, step);
+  const verifiedTask = runtimeTask ? !agent.running && agent.result?.status === "verified" : guide.origin === "research" && step?.verifiedByResearch === true;
   const distribution = guide.origin === "library" && guide.slug === "linear" && linearSeedDistribution(guide.versionId);
   const hasManifest = distribution && distribution === guide.scenarioId;
   const variants = scenarios.some((item) => item.versionId === guide.versionId)
@@ -368,7 +371,10 @@ function GuideDetails({
           )}
         </TabsList>
         <TabsContent value="tasks" forceMount className={styles.panel}>
-          <TaskBoard guide={guide} onShowStep={openTask} />
+          <TaskBoard guide={guide} agent={agent} onShowStep={openTask} onConfigure={() => {
+            changeTab("configuration");
+            requestAnimationFrame(() => configTab.current?.focus());
+          }} />
           {!guide.steps.length && (
             <Button
               variant="outline"
@@ -520,6 +526,13 @@ function GuideDetails({
               </SheetHeader>
               <div className={styles.sheetBody}>
                 <p>{step.action}</p>
+                {runtimeTask && (
+                  <div aria-live="polite">
+                    <h3>{agent.running || agent.result ? "Latest check" : "Ready to check"}</h3>
+                    <p>{agent.running ? "Checking the current source…" : agent.result?.message ?? "Run the agent to inspect the current source."}</p>
+                    {!agent.running && agent.result && <AgentReceipt result={agent.result} />}
+                  </div>
+                )}
                 {hasManifest && step.id === "prepare" ? (
                   <Button
                     size="sm"
@@ -554,7 +567,7 @@ function GuideDetails({
                     </AccordionTrigger>
                     <AccordionContent>{step.blocker}</AccordionContent>
                   </AccordionItem>
-                  <AccordionItem value="evidence">
+                  {!runtimeTask && <AccordionItem value="evidence">
                     <AccordionTrigger>Evidence</AccordionTrigger>
                     <AccordionContent>
                       {step.evidence.text}
@@ -564,10 +577,15 @@ function GuideDetails({
                         onSource={showSource}
                       />
                     </AccordionContent>
-                  </AccordionItem>
+                  </AccordionItem>}
                 </Accordion>
               </div>
-              {!verifiedTask && <SheetFooter className={styles.sheetFooter}>
+              {runtimeTask && !agent.running && agent.result?.status !== "verified" && (
+                <SheetFooter className={styles.sheetFooter}>
+                  <Button onClick={() => void agent.run()}>Run agent</Button>
+                </SheetFooter>
+              )}
+              {!verifiedTask && !runtimeTask && !(agent.linear && agent.running && step.id === "prepare") && <SheetFooter className={styles.sheetFooter}>
                 <TaskAdvance
                   guide={guide}
                   stepId={step.id}

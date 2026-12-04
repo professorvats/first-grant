@@ -7,8 +7,8 @@ First Grant helps an agent builder answer two questions before promising a launc
 ## Try the demo
 
 1. Open **Google Drive** and switch between reading files the user picks and reading the whole Drive. The first task, eligible use cases, and review estimate change with the requested permission.
-2. Open **Linear → Configuration**, enter a draft, and validate it. The name `Acme Linear Assistant` fails Linear’s schema. A valid personal draft produces a prefilled review link and moves **Prepare and validate the app manifest** to Done. The developer can then sign in to Linear to register it.
-3. Search for a directory app, such as **Buffer**. Choose **Research**, or open **Sources → Research again** in a saved guide. A successful toolkit lookup can mark selection of a test operation Done. Making the API call remains on the developer's checklist.
+2. Open **Linear** and click **Run agent** on the task board. Follow the handoff to **Configuration**, enter your draft, then return to **Tasks** and run the agent again. The name `Acme Linear Assistant` fails Linear’s schema. A valid personal draft produces a prefilled review link and moves **Prepare and validate the app manifest** to Done. The developer can then sign in to Linear to register it.
+3. Search for a directory app, such as **Buffer**. Choose **Research**, or open **Sources → Research again** in a saved guide. On the task board, click **Run agent**. It checks the current toolkit to identify who supplies the OAuth app and shows the next setup action. The result includes what was observed and where to continue. Making the authenticated test call remains on the developer’s checklist.
 4. Paste `https://itch.io/docs/api/oauth` to try a provider outside the directory. Watch the research, open a cited passage or blocker, and use **Share**. A recipient opens the same guide with their own personal progress.
 
 ## Run locally

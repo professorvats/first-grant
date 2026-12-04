@@ -34,6 +34,7 @@ export async function download(
   signal: AbortSignal,
   allowed: (url: URL) => boolean,
   maxBytes = 2_500_000,
+  accept = "text/html,text/markdown,text/plain,application/json;q=0.8",
 ) {
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(6500)]);
   let url = publicUrl(value);
@@ -62,7 +63,7 @@ export async function download(
             host: current.host,
             "User-Agent":
               "FirstGrant/1.0 (public OAuth documentation research)",
-            accept: "text/html,text/markdown,text/plain,application/json;q=0.8",
+            accept,
             "accept-encoding": "identity",
           },
         },

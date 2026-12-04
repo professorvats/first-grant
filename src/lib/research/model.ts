@@ -28,6 +28,7 @@ export function hasModel() {
 async function modelJson(
   instructions: string,
   data: unknown,
+  schema: z.ZodObject,
   signal: AbortSignal,
 ): Promise<unknown> {
   const endpoint = config();
@@ -36,6 +37,12 @@ async function modelJson(
     "Content-Type": "application/json",
   };
   if (endpoint.key) headers.Authorization = "Bearer " + endpoint.key;
+  // Local llama.cpp accepts a JSON grammar. Constrain small models to the
+  // same shape the application validates, including the reviewer's enum.
+  const localModel = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(endpoint.url).hostname);
+  const format = localModel
+    ? { type: "json_schema", json_schema: { name: "guide_evidence", strict: true, schema: z.toJSONSchema(schema) } }
+    : { type: "json_object" };
   const response = await fetch(endpoint.url, {
     method: "POST",
     signal: AbortSignal.any([signal, AbortSignal.timeout(22000)]),
@@ -51,7 +58,8 @@ async function modelJson(
         },
         { role: "user", content: JSON.stringify(data) },
       ],
-      response_format: { type: "json_object" },
+      response_format: format,
+      temperature: 0,
       max_tokens: 1100,
     }),
   });
@@ -103,6 +111,7 @@ export async function refineGuide(
       await modelJson(
         "You write OAuth launch checklists. For each input step, write one concrete imperative instruction grounded strictly in that step's passages, preserving exact UI labels if present. Keep conditions and scope of claims. Never invent a portal, permission, example, requirement, time or successful test. Do not use URLs. Return JSON {steps:[{id,title,action}]}. Omit steps where you cannot improve the instruction.",
         { provider: guide.provider, scenario: guide.scenario, evidence },
+        Draft,
         signal,
       ),
     );
@@ -117,7 +126,7 @@ export async function refineGuide(
     );
     const review = Review.parse(
       await modelJson(
-        "Independently review every proposed title/action against the cited passage and scenario. Reject added UI paths, missing conditions, and treating optional distribution review as mandatory. Also mark unsupportedFacts for any high-impact fact unproven by its passage: oauth means delegated third-party API access; review means this app's documented distribution conditions; wait requires a review timing specific to this scenario; permissions requires applicable developer OAuth scopes. Treat unconfirmed timing as valid uncertainty. Return JSON {approvedIds:[...],unsupportedFacts:[...]} with empty lists when appropriate.",
+        "Independently review every proposed title/action against the cited passage and scenario. Reject added UI paths, missing conditions, and treating optional distribution review as mandatory. Also mark unsupportedFacts for any high-impact fact unproven by its passage: oauth means delegated third-party API access; review means this app's documented distribution conditions; wait requires a review timing specific to this scenario; permissions requires applicable developer OAuth scopes. Treat unconfirmed timing as valid uncertainty. Return exactly two arrays of strings. approvedIds contains input step IDs only. unsupportedFacts contains only the literal labels oauth, review, wait, or permissions. Use an empty array where appropriate.",
         {
           scenario: guide.scenario,
           steps: eligible.map((s) => ({
@@ -138,6 +147,7 @@ export async function refineGuide(
             ),
           },
         },
+        Review,
         signal,
       ),
     );

@@ -1,22 +1,15 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  ArrowDown,
   ArrowUpRight,
-  BookOpen,
   Check,
-  CheckCheck,
+  ChevronRight,
   CircleHelp,
   Clock3,
-  ClipboardList,
-  FileText,
-  Flag,
-  FlaskConical,
+  Gauge,
   Link2,
-  ListChecks,
   RefreshCw,
-  ShieldCheck,
   Timer,
 } from "lucide-react";
 import type { Finding, Guide, ProviderResult, Source, Step } from "@/lib/types";
@@ -25,31 +18,30 @@ import {
   AccordionContent,
   AccordionItem,
   AccordionTrigger,
-} from "@/components/ui/accordion";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+} from "./ui/accordion";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { Label } from "./ui/label";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
-import { Separator } from "@/components/ui/separator";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ProviderMark } from "./ProviderMark";
-import { RegistrationOptions } from "./OAuthProcess";
+} from "./ui/select";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "./ui/sheet";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 import LinearManifest from "./LinearManifest";
+import { RegistrationOptions } from "./OAuthProcess";
+import { ProviderMark } from "./ProviderMark";
+import { TaskAdvance, TaskBoard } from "./TaskBoard";
 import styles from "./GuideView.module.css";
 
 type GuideProps = {
@@ -58,59 +50,88 @@ type GuideProps = {
   onOpenGuide: (id: string) => void;
   onResearch?: (query: string, scenarioId?: string) => void;
 };
-const phases: Step["phase"][] = [
-  "First test",
-  "Customer launch",
-  "Marketplace listing",
-];
 const labels: Record<Finding["kind"], string> = {
   tested: "Tested",
   documented: "Documented",
   estimate: "Estimate",
-  unknown: "Unknown",
+  unknown: "Unconfirmed",
+};
+const dates = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+function formatDate(value: string) {
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? dates.format(time) : value;
+}
+
+// These summaries preserve the different milestones in the reviewed starter scenarios.
+// A new live estimate can cover a narrower submission. Its full conditions belong together.
+const waitByVersion: Record<string, string> = {
+  "drive-picked-v1": "Minutes, or 2–3 business days for manual brand review",
+  "drive-whole-v1": "About 6 weeks for scope review",
+  "notion-direct-v1": "No Marketplace wait",
+  "notion-marketplace-v1": "5–10 business days for a first reply",
 };
 
-function formatDate(value: string) {
-  const instant = Date.parse(value);
-  return Number.isFinite(instant)
-    ? new Intl.DateTimeFormat("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-        timeZone: "UTC",
-      }).format(instant)
-    : value;
+function planningFacts(guide: Guide) {
+  const difficulty = guide.difficulty.text.split(" · ")[0];
+  const difficultyLevel =
+    ["Straightforward", "Moderate", "High"].indexOf(difficulty) + 1;
+  const effort =
+    /^(?:Allow )?(\d+(?:\s*[–-]\s*\d+)?\s+(?:(?:working|business) )?(?:minutes?|hours?|days?|weeks?))\b/i.exec(
+      guide.effort.text,
+    )?.[1];
+  const compact = (finding: Finding) =>
+    finding.kind === "unknown" ? "Unconfirmed" : "See details";
+  return [
+    {
+      title: "Difficulty",
+      Icon: Gauge,
+      level: guide.difficulty.kind === "unknown" ? 0 : difficultyLevel,
+      value:
+        difficulty.length <= 32 && guide.difficulty.kind !== "unknown"
+          ? difficulty
+          : compact(guide.difficulty),
+      finding: guide.difficulty,
+    },
+    {
+      title: "Setup estimate",
+      Icon: Timer,
+      value: effort || compact(guide.effort),
+      finding: guide.effort,
+    },
+    {
+      title: "Review wait",
+      Icon: Clock3,
+      value: waitByVersion[guide.versionId] || compact(guide.wait),
+      finding: guide.wait,
+    },
+  ];
 }
 
 function Evidence({
   finding,
   sources,
-  show,
+  onSource,
 }: {
   finding: Finding;
   sources: Source[];
-  show: (id: string) => void;
+  onSource: (id: string) => void;
 }) {
   return (
     <div className={styles.evidence}>
-      <Badge
-        variant="outline"
-        data-kind={finding.kind}
-        className={styles.evidenceKind}
-      >
-        {labels[finding.kind]}
-      </Badge>
+      <span>{labels[finding.kind]}</span>
       {finding.sourceIds.map((id) => {
         const index = sources.findIndex((source) => source.id === id);
-        if (index < 0) return null;
-        return (
+        return index < 0 ? null : (
           <Button
-            type="button"
             key={id}
-            onClick={() => show(id)}
-            variant="ghost"
+            variant="link"
             size="sm"
-            className={styles.citation}
+            onClick={() => onSource(id)}
             aria-label={`View source ${index + 1}, ${sources[index].title}`}
           >
             [{index + 1}]
@@ -121,85 +142,75 @@ function Evidence({
   );
 }
 
-function ChecklistStep({
-  step,
-  complete,
-  toggle,
-  evidence,
-}: {
-  step: Step;
-  complete: boolean;
-  toggle: () => void;
-  evidence: React.ReactNode;
-}) {
+function ShareGuide({ guide }: { guide: Guide }) {
+  const [copied, setCopied] = useState(false);
+  const [fallback, setFallback] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(false), 2500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  useEffect(() => {
+    if (fallback) {
+      input.current?.focus();
+      input.current?.select();
+    }
+  }, [fallback]);
+  async function share() {
+    const url = new URL("/", window.location.origin);
+    url.searchParams.set("guide", guide.versionId);
+    try {
+      await navigator.clipboard.writeText(url.href);
+      setFallback("");
+      setCopied(true);
+    } catch {
+      setFallback(url.href);
+    }
+  }
   return (
-    <AccordionItem value={step.id} className={styles.step}>
-      <div className={styles.stepRow}>
-        <Checkbox
-          checked={complete}
-          onCheckedChange={toggle}
-          aria-label={`Mark ${step.title} complete`}
-          className={styles.checkbox}
-        />
-        <AccordionTrigger className={styles.stepTrigger}>
-          <span className={complete ? styles.completeTitle : undefined}>
-            {step.title}
-          </span>
-          <Badge variant="outline" className={styles.owner}>
-            {step.owner}
-          </Badge>
-        </AccordionTrigger>
-      </div>
-      <AccordionContent className={styles.stepBody}>
-        <p>{step.action}</p>
-        <div className={styles.doneWhen}>
-          <CheckCheck size={16} aria-hidden="true" />
-          <div>
-            <strong>Done when</strong>
-            <p>{step.doneWhen}</p>
-          </div>
-        </div>
-        <p className={styles.stepProof}>{step.evidence.text}</p>
-        {evidence}
-        <Collapsible className={styles.recovery}>
-          <CollapsibleTrigger asChild>
-            <Button type="button" variant="ghost" size="sm">
-              <CircleHelp aria-hidden="true" size={15} />
-              I’m blocked
-            </Button>
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <p>{step.blocker}</p>
-          </CollapsibleContent>
-        </Collapsible>
-      </AccordionContent>
-    </AccordionItem>
+    <div className={styles.share}>
+      <Button
+        variant="outline"
+        size="sm"
+        aria-label="Share guide"
+        onClick={share}
+      >
+        {copied ? <Check /> : <Link2 />}
+        <span aria-live="polite">{copied ? "Link copied" : "Share"}</span>
+      </Button>
+      {fallback && (
+        <Label className={styles.linkField}>
+          Copy guide link
+          <Input
+            ref={input}
+            value={fallback}
+            readOnly
+            onFocus={(event) => event.currentTarget.select()}
+          />
+        </Label>
+      )}
+    </div>
   );
 }
 
-function nextLink(guide: Guide) {
-  if (guide.origin === "library") {
-    if (guide.slug === "linear")
-      return { title: "Prepare configuration", target: "linear" };
-    const id = guide.slug === "notion" ? "portal" : "scopes";
-    const source = guide.sources.find((s) => s.id === id);
+function firstStepLink(guide: Guide, step: Step) {
+  if (step.id !== guide.steps[0]?.id) return;
+  if (guide.origin === "library" && guide.slug !== "linear") {
+    const notion = guide.slug === "notion";
+    const source = guide.sources.find(
+      (s) => s.id === (notion ? "portal" : "scopes"),
+    );
     if (source)
       return {
-        title:
-          guide.slug === "notion"
-            ? "Open developer portal"
-            : "Review Drive scopes",
+        title: notion ? "Open developer portal" : "Review Drive scopes",
         href: source.url,
       };
   }
-  const first = guide.steps[0];
-  const source =
-    first &&
-    guide.sources.find(
-      (s) =>
-        first.evidence.sourceIds.includes(s.id) && s.url.startsWith("https://"),
-    );
-  return source ? { title: "Open setup instructions", href: source.url } : null;
+  const linked =
+    guide.sources.find((source) => source.id === "toolkit") ??
+    guide.sources.find((source) => step.evidence.sourceIds.includes(source.id));
+  if (linked) return { title: "Read setup instructions", href: linked.url };
 }
 
 export function GuideView(props: GuideProps) {
@@ -212,23 +223,18 @@ function GuideDetails({
   onOpenGuide,
   onResearch,
 }: GuideProps) {
-  const [tab, setTab] = useState("checklist");
-  const [selectedSource, setSelectedSource] = useState("");
-  const [copied, setCopied] = useState(false);
-  const [fallbackLink, setFallbackLink] = useState("");
-  const [done, setDone] = useState<string[]>([]);
-  const [openId, setOpenId] = useState(guide.steps[0]?.id || "");
-  const shareInput = useRef<HTMLInputElement>(null);
+  const [tab, setTab] = useState("tasks");
+  const [stepId, setStepId] = useState("");
+  const [sourceId, setSourceId] = useState("");
+  const opener = useRef<HTMLElement | null>(null);
+  const movedTask = useRef("");
+  const focusTarget = useRef<HTMLElement | null>(null);
   const sourceNodes = useRef(new Map<string, HTMLElement>());
-  const id = useId();
-  const storageKey = "first-grant:checklist:" + guide.versionId;
-  const upcoming = guide.steps.find((step) => !done.includes(step.id));
-  const finished = guide.steps.length > 0 && !upcoming;
-  const action = done.length === 0 ? nextLink(guide) : null;
-  const knownVariant = scenarios.some(
-    (scenario) => scenario.versionId === guide.versionId,
-  );
-  const variants = knownVariant
+  const configTab = useRef<HTMLButtonElement>(null);
+  const step = guide.steps.find((item) => item.id === stepId);
+  const action = step && firstStepLink(guide, step);
+  const hasManifest = guide.origin === "library" && guide.slug === "linear";
+  const variants = scenarios.some((item) => item.versionId === guide.versionId)
     ? scenarios
     : [
         {
@@ -238,406 +244,335 @@ function GuideDetails({
         },
         ...scenarios,
       ];
-  const library = guide.origin === "library";
-  const showManifest = library && guide.slug === "linear";
+  const facts = planningFacts(guide);
 
-  useEffect(() => {
-    try {
-      const saved: unknown = JSON.parse(
-        localStorage.getItem(storageKey) || "[]",
-      );
-      if (!Array.isArray(saved)) return;
-      const ids = guide.steps
-        .map((step) => step.id)
-        .filter((stepId) => saved.includes(stepId));
-      setDone(ids);
-      setOpenId(guide.steps.find((step) => !ids.includes(step.id))?.id || "");
-    } catch {
-      /* An unavailable storage backend only affects persistence. */
+  function changeTab(value: string) {
+    setTab(value);
+    setSourceId("");
+  }
+  function openTask(id: string) {
+    movedTask.current = "";
+    opener.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    focusTarget.current = null;
+    setStepId(id);
+  }
+  function focusSource(id: string) {
+    const node = sourceNodes.current.get(id);
+    if (node) {
+      node.focus({ preventScroll: true });
+      node.scrollIntoView({ block: "nearest" });
     }
-  }, [guide.steps, storageKey]);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = window.setTimeout(() => setCopied(false), 2600);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  useEffect(() => {
-    if (fallbackLink) shareInput.current?.select();
-  }, [fallbackLink]);
-  useEffect(() => {
-    if (tab !== "sources" || !selectedSource) return;
-    const frame = window.requestAnimationFrame(() => {
-      const source = sourceNodes.current.get(selectedSource);
-      source?.focus({ preventScroll: true });
-      source?.scrollIntoView({ block: "center" });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [tab, selectedSource]);
-
-  function showSource(sourceId: string) {
-    setSelectedSource(sourceId);
+  }
+  function showSource(id: string) {
+    setSourceId(id);
     setTab("sources");
-  }
-  function toggleDone(stepId: string) {
-    const next = done.includes(stepId)
-      ? done.filter((i) => i !== stepId)
-      : [...done, stepId];
-    setDone(next);
-    if (openId === stepId && next.includes(stepId)) {
-      setOpenId(guide.steps.find((step) => !next.includes(step.id))?.id || "");
+    if (stepId) {
+      focusTarget.current = sourceNodes.current.get(id) ?? null;
+      setStepId("");
     }
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-    } catch {
-      /* Still usable in this visit. */
-    }
+    requestAnimationFrame(() => focusSource(id));
   }
-  async function share() {
-    const url = new URL("/", window.location.origin);
-    url.searchParams.set("guide", guide.versionId);
-    try {
-      await navigator.clipboard.writeText(url.href);
-      setFallbackLink("");
-      setCopied(true);
-    } catch {
-      setFallbackLink(url.href);
-    }
-  }
-  function openManifest() {
-    setTab("checklist");
-    window.requestAnimationFrame(() =>
-      document
-        .getElementById("linear-manifest")
-        ?.scrollIntoView({ block: "start" }),
-    );
-  }
-  function continueSetup() {
-    if (!upcoming) return;
-    setTab("checklist");
-    setOpenId(upcoming.id);
-    window.requestAnimationFrame(() =>
-      document
-        .getElementById(id + "-checklist")
-        ?.scrollIntoView({ block: "start" }),
-    );
-  }
-  const metrics = [
-    {
-      label: "Setup difficulty",
-      Icon: ClipboardList,
-      finding: guide.difficulty,
-    },
-    { label: "Hands-on effort", Icon: Timer, finding: guide.effort },
-    { label: "External wait", Icon: Clock3, finding: guide.wait },
-  ];
 
   return (
-    <article className={styles.guide} aria-labelledby={id + "-title"}>
+    <article className={styles.guide}>
       <header className={styles.header}>
-        <div className={styles.headerTop}>
-          <div className={styles.provider}>
-            <ProviderMark name={guide.provider} slug={guide.slug} />
-            <span>{guide.domain}</span>
-          </div>
-          <Button
-            type="button"
-            onClick={share}
-            size="sm"
-            variant="outline"
-            className={styles.shareButton}
-          >
-            {copied ? (
-              <Check aria-hidden="true" />
-            ) : (
-              <Link2 aria-hidden="true" />
-            )}
-            <span aria-live="polite">
-              {copied ? "Link copied" : "Share guide"}
-            </span>
-          </Button>
+        <div className={styles.identity}>
+          <ProviderMark name={guide.provider} slug={guide.slug} />
+          <h1>
+            {guide.provider}
+            <span className={styles.guideSuffix}> OAuth guide</span>
+          </h1>
         </div>
-        {fallbackLink && (
-          <div className={styles.shareFallback}>
-            <Label htmlFor={id + "-share"}>Copy this guide link</Label>
-            <Input
-              ref={shareInput}
-              id={id + "-share"}
-              readOnly
-              value={fallbackLink}
-              onFocus={(e) => e.target.select()}
-            />
-          </div>
-        )}
-        <h1 id={id + "-title"}>{guide.provider} OAuth guide</h1>
-        <p className={styles.summary}>{guide.summary}</p>
-        <div className={styles.meta}>
-          <span>
-            {library ? <BookOpen /> : <FlaskConical />}
-            {library ? "Library guide" : "Live research"}
-          </span>
-          <i aria-hidden="true">·</i>
-          <span>
-            <ShieldCheck />
-            Checked {formatDate(guide.checkedAt)}
-          </span>
-          {guide.status === "partial" && (
-            <Badge variant="outline" className={styles.partial}>
-              Partial findings
-            </Badge>
-          )}
-        </div>
+        <ShareGuide guide={guide} />
       </header>
-      <section className={styles.scenarioRow}>
-        <Label htmlFor={id + "-scenario"}>Your scenario</Label>
+      <div className={styles.scenario}>
         {variants.length > 1 ? (
-          <Select value={guide.versionId} onValueChange={onOpenGuide}>
-            <SelectTrigger
-              className={styles.scenarioSelect}
-              id={id + "-scenario"}
-              aria-label="Your scenario"
-            >
-              <SelectValue>{guide.scenario}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {variants.map((scenario) => (
-                <SelectItem key={scenario.versionId} value={scenario.versionId}>
-                  {scenario.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <>
+            <span>Scenario</span>
+            <Select value={guide.versionId} onValueChange={onOpenGuide}>
+              <SelectTrigger
+                className={styles.scenarioSelect}
+                aria-label="Your scenario"
+              >
+                <SelectValue>{guide.scenario}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {variants.map((s) => (
+                  <SelectItem value={s.versionId} key={s.versionId}>
+                    {s.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </>
         ) : (
-          <span id={id + "-scenario"}>{guide.scenario}</span>
+          <span>{guide.scenario}</span>
         )}
-      </section>
-      <Alert className={styles.next}>
-        <Flag aria-hidden="true" />
-        <AlertTitle>
-          {finished ? "Checklist complete" : "Next action"}
-        </AlertTitle>
-        <AlertDescription>
-          <p>
-            {finished
-              ? "You marked every step complete on this device."
-              : done.length && upcoming
-                ? upcoming.action
-                : guide.nextAction}
-          </p>
-          {done.length > 0 && upcoming && (
-            <Button
-              type="button"
-              className={styles.configLink}
-              size="sm"
-              variant="link"
-              onClick={continueSetup}
-            >
-              Continue setup
-              <ArrowDown />
-            </Button>
-          )}
-          {action?.href && (
-            <a href={action.href} target="_blank" rel="noreferrer">
-              {action.title}
-              <ArrowUpRight />
-            </a>
-          )}
-          {action?.target === "linear" && (
-            <Button
-              type="button"
-              className={styles.configLink}
-              size="sm"
-              variant="link"
-              onClick={openManifest}
-            >
-              Prepare configuration
-              <ArrowDown />
-            </Button>
-          )}
-        </AlertDescription>
-      </Alert>
-      <section
-        className={styles.metrics}
-        aria-label="Setup and approval expectations"
-      >
-        {metrics.map(({ label, Icon, finding }) => (
-          <Card key={label} className={styles.metric}>
-            <CardContent className={styles.metricBody}>
-              <h2>
-                <Icon size={16} aria-hidden="true" />
-                {label}
-              </h2>
-              <p>{finding.text}</p>
-              <Evidence
-                finding={finding}
-                sources={guide.sources}
-                show={showSource}
-              />
-            </CardContent>
-          </Card>
-        ))}
-      </section>
-      <RegistrationOptions slug={guide.slug} />
-      <Tabs
-        value={tab}
-        onValueChange={(value) => {
-          setSelectedSource("");
-          setTab(value);
-        }}
-        className={styles.tabs}
-      >
-        <div className={styles.tabRow}>
-          <TabsList aria-label="Guide sections" className={styles.tabList}>
-            <TabsTrigger value="checklist">
-              <ListChecks />
-              Setup checklist
-            </TabsTrigger>
-            <TabsTrigger value="sources">
-              <FileText />
-              Sources &amp; evidence{" "}
-              <span className={styles.tabCount}>{guide.sources.length}</span>
-            </TabsTrigger>
-          </TabsList>
-          {onResearch && (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className={styles.refresh}
-              onClick={() => onResearch(guide.domain, guide.scenarioId)}
-            >
-              <RefreshCw />
-              Research again
-            </Button>
-          )}
-        </div>
-        <TabsContent value="checklist" forceMount className={styles.tabContent}>
-          <div id={id + "-checklist"} className={styles.sectionHeading}>
-            <h2>Setup checklist</h2>
-            <span>
-              {done.length} of {guide.steps.length} complete
-            </span>
-          </div>
-          {guide.steps.length === 0 && (
-            <p className={styles.quiet}>
-              The available evidence does not establish a setup flow. Review the
-              open questions below.
-            </p>
-          )}
-          {phases.map((phase) => {
-            const steps = guide.steps.filter((step) => step.phase === phase);
-            if (!steps.length) return null;
-            return (
-              <div className={styles.phase} key={phase}>
-                <h3>{phase}</h3>
-                <Accordion
-                  type="single"
-                  collapsible
-                  value={openId}
-                  onValueChange={setOpenId}
-                  className={styles.steps}
+      </div>
+      <div className={styles.glance} aria-label="Setup and approval overview">
+        {facts.map(({ title, value, Icon, level }) => (
+          <Button
+            variant="ghost"
+            type="button"
+            key={title}
+            aria-label={title + ", " + value + ". Open setup details"}
+            onClick={() => changeTab("details")}
+          >
+            <span className={styles.factLabel}>
+              {level ? (
+                <span
+                  className={styles.level}
+                  aria-hidden="true"
+                  data-level={level}
                 >
-                  {steps.map((step) => (
-                    <ChecklistStep
-                      key={step.id}
-                      step={step}
-                      complete={done.includes(step.id)}
-                      toggle={() => toggleDone(step.id)}
-                      evidence={
-                        <Evidence
-                          finding={step.evidence}
-                          sources={guide.sources}
-                          show={showSource}
-                        />
-                      }
-                    />
+                  {[1, 2, 3].map((segment) => (
+                    <i key={segment} data-filled={segment <= level} />
                   ))}
-                </Accordion>
-              </div>
-            );
-          })}
-          {guide.steps.length > 0 && (
-            <p className={styles.footnote}>
-              Checklist progress is saved on this device.
-            </p>
+                </span>
+              ) : (
+                <Icon aria-hidden="true" />
+              )}
+              {title}
+            </span>
+            <span className={styles.factValue}>{value}</span>
+          </Button>
+        ))}
+      </div>
+      <Tabs value={tab} onValueChange={changeTab} className={styles.tabs}>
+        <TabsList
+          aria-label="Guide sections"
+          variant="line"
+          className={styles.tabList}
+        >
+          <TabsTrigger value="tasks">Tasks</TabsTrigger>
+          <TabsTrigger value="details">Setup details</TabsTrigger>
+          <TabsTrigger value="sources" aria-label="Sources & evidence">
+            Sources <span>{guide.sources.length}</span>
+          </TabsTrigger>
+          {hasManifest && (
+            <TabsTrigger value="configuration" ref={configTab}>
+              Configuration
+            </TabsTrigger>
           )}
-          {showManifest && (
-            <LinearManifest
-              distribution={
-                guide.scenarioId === "public" ? "public" : "private"
-              }
-            />
+        </TabsList>
+        <TabsContent value="tasks" forceMount className={styles.panel}>
+          <TaskBoard guide={guide} onShowStep={openTask} />
+          {!guide.steps.length && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => changeTab("details")}
+            >
+              Review open questions <ChevronRight />
+            </Button>
           )}
-          {guide.unknowns.length > 0 && (
-            <Alert className={styles.questions}>
-              <CircleHelp />
-              <AlertTitle>Still to confirm</AlertTitle>
-              <AlertDescription>
+        </TabsContent>
+        <TabsContent value="details" className={styles.panel}>
+          <section className={styles.reading}>
+            <h2>Setup details</h2>
+            <p>{guide.summary}</p>
+            <dl className={styles.detailFacts}>
+              {facts.map(({ title, finding }) => (
+                <div key={title}>
+                  <dt>{title}</dt>
+                  <dd>
+                    {finding.text}
+                    <Evidence
+                      finding={finding}
+                      sources={guide.sources}
+                      onSource={showSource}
+                    />
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <h3>Where to start</h3>
+            <p>{guide.nextAction}</p>
+            {guide.unknowns.length > 0 && (
+              <>
+                <h3>Still to confirm</h3>
                 <ul>
                   {guide.unknowns.map((question) => (
                     <li key={question}>{question}</li>
                   ))}
                 </ul>
-              </AlertDescription>
-            </Alert>
-          )}
+              </>
+            )}
+            {!guide.toolkitSlug && <RegistrationOptions slug={guide.slug} />}
+          </section>
         </TabsContent>
-        <TabsContent forceMount value="sources" className={styles.tabContent}>
-          <div className={styles.sectionHeading}>
-            <h2>Sources &amp; evidence</h2>
-            <span>
-              {guide.sources.length}{" "}
-              {guide.sources.length === 1 ? "source" : "sources"}
-            </span>
-          </div>
-          {guide.origin === "research" && (
-            <p className={styles.method}>
-              {guide.researchMethod === "model-reviewed"
-                ? "A model reviewer checked the draft against the cited passages."
-                : guide.researchMethod === "extractive"
-                  ? "The checklist uses the passages below. Each link identifies who published the guidance."
-                  : "The source passages are preserved from an earlier research run."}
-            </p>
-          )}
-          {guide.sources.map((source, index) => (
-            <div key={source.id}>
-              <article
-                tabIndex={-1}
-                ref={(node) => {
-                  if (node) sourceNodes.current.set(source.id, node);
-                  else sourceNodes.current.delete(source.id);
-                }}
-                className={styles.source}
-                data-selected={selectedSource === source.id}
-              >
-                <span className={styles.sourceNumber}>[{index + 1}]</span>
-                <div>
-                  <a
-                    href={
-                      /^https?:\/\//i.test(source.url) ? source.url : undefined
-                    }
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {source.title}
-                    <ArrowUpRight aria-hidden="true" size={15} />
-                  </a>
-                  <small>
-                    {source.section && source.section + " · "}Checked{" "}
-                    {formatDate(source.checkedAt)}
-                  </small>
-                  <blockquote>{source.excerpt}</blockquote>
-                </div>
-              </article>
-              <Separator />
+        <TabsContent value="sources" forceMount className={styles.panel}>
+          <section className={styles.reading}>
+            <div className={styles.sourcesHead}>
+              <h2>Sources &amp; evidence</h2>
+              {onResearch && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    onResearch(
+                      guide.domain,
+                      scenarios.some(
+                        (scenario) => scenario.id === guide.scenarioId,
+                      )
+                        ? guide.scenarioId
+                        : undefined,
+                    )
+                  }
+                >
+                  <RefreshCw />
+                  Research again
+                </Button>
+              )}
             </div>
-          ))}
-          {!guide.sources.length && (
-            <p className={styles.quiet}>
-              Research has yet to confirm an official source for this scenario.
+            <p className={styles.meta}>
+              {guide.origin === "library" ? "Library guide" : "Live research"} ·
+              Checked {formatDate(guide.checkedAt)}
+              {guide.status === "partial" && " · Partial findings"}
             </p>
-          )}
+            {guide.origin === "research" && guide.researchMethod && (
+              <p className={styles.meta}>
+                {guide.researchMethod === "model-reviewed"
+                  ? "A model reviewer checked the draft against these passages."
+                  : "The agent extracted guidance from these passages."}
+              </p>
+            )}
+            <ol className={styles.sources}>
+              {guide.sources.map((source, i) => (
+                <li
+                  key={source.id}
+                  tabIndex={-1}
+                  data-selected={source.id === sourceId}
+                  ref={(node) => {
+                    if (node) sourceNodes.current.set(source.id, node);
+                    else sourceNodes.current.delete(source.id);
+                  }}
+                >
+                  <span className={styles.sourceNumber}>{i + 1}.</span>
+                  <div>
+                    <a href={source.url} target="_blank" rel="noreferrer">
+                      {source.title} <ArrowUpRight size={14} />
+                    </a>
+                    <small>
+                      {source.section} · {formatDate(source.checkedAt)}
+                    </small>
+                    <blockquote>{source.excerpt}</blockquote>
+                  </div>
+                </li>
+              ))}
+            </ol>
+            {!guide.sources.length && (
+              <p>
+                No source confirmed yet. Try the provider’s official
+                documentation URL.
+              </p>
+            )}
+          </section>
         </TabsContent>
+        {hasManifest && (
+          <TabsContent value="configuration" className={styles.panel}>
+            <LinearManifest
+              distribution={
+                guide.scenarioId === "public" ? "public" : "private"
+              }
+            />
+          </TabsContent>
+        )}
       </Tabs>
+      <Sheet
+        open={!!step}
+        onOpenChange={(open) => {
+          if (!open) setStepId("");
+        }}
+      >
+        <SheetContent
+          className={styles.taskSheet}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            const movedButton = movedTask.current
+              ? document.querySelector<HTMLElement>(
+                  `[data-task-id="${CSS.escape(movedTask.current)}"] button`,
+                )
+              : null;
+            (movedButton ?? focusTarget.current ?? opener.current)?.focus({
+              preventScroll: true,
+            });
+          }}
+        >
+          {step && (
+            <>
+              <SheetHeader className={styles.sheetHeader}>
+                <SheetTitle>{step.title}</SheetTitle>
+                <SheetDescription>
+                  {step.phase} · {step.owner}
+                </SheetDescription>
+              </SheetHeader>
+              <div className={styles.sheetBody}>
+                <p>{step.action}</p>
+                {hasManifest && step.id === "prepare" ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      focusTarget.current = configTab.current;
+                      setStepId("");
+                      changeTab("configuration");
+                    }}
+                  >
+                    Prepare configuration
+                  </Button>
+                ) : (
+                  action && (
+                    <Button size="sm" variant="outline" asChild>
+                      <a href={action.href} target="_blank" rel="noreferrer">
+                        {action.title}
+                        <ArrowUpRight />
+                      </a>
+                    </Button>
+                  )
+                )}
+                <h3>Done when</h3>
+                <p>{step.doneWhen}</p>
+                <Accordion type="multiple" className={styles.taskNotes}>
+                  <AccordionItem value="blocker">
+                    <AccordionTrigger>
+                      <span>
+                        <CircleHelp size={15} />
+                        I’m blocked
+                      </span>
+                    </AccordionTrigger>
+                    <AccordionContent>{step.blocker}</AccordionContent>
+                  </AccordionItem>
+                  <AccordionItem value="evidence">
+                    <AccordionTrigger>Evidence</AccordionTrigger>
+                    <AccordionContent>
+                      {step.evidence.text}
+                      <Evidence
+                        finding={step.evidence}
+                        sources={guide.sources}
+                        onSource={showSource}
+                      />
+                    </AccordionContent>
+                  </AccordionItem>
+                </Accordion>
+              </div>
+              <SheetFooter className={styles.sheetFooter}>
+                <TaskAdvance
+                  guide={guide}
+                  stepId={step.id}
+                  onMoved={() => {
+                    movedTask.current = step.id;
+                    setStepId("");
+                  }}
+                />
+              </SheetFooter>
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
     </article>
   );
 }

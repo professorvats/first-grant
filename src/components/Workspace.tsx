@@ -348,7 +348,6 @@ export function Workspace({
               providers={providers}
               onOpenGuide={openGuide}
               onResearch={run}
-              onProcess={openProcess}
             />
           )}
           {nav.view === "process" && <OAuthProcess />}

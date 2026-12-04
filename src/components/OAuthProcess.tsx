@@ -1,14 +1,6 @@
 "use client";
 
-import {
-  ArrowUpRight,
-  Blocks,
-  Cable,
-  FileKey2,
-  KeyRound,
-  Link2,
-  UserRound,
-} from "lucide-react";
+import { ArrowUpRight, KeyRound, Link2 } from "lucide-react";
 import {
   Accordion,
   AccordionContent,
@@ -16,7 +8,6 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -112,17 +103,14 @@ export function RegistrationOptions({ slug }: { slug: string }) {
 
 const concepts = [
   {
-    icon: FileKey2,
     title: "OAuth app",
     body: "The identity registered at Notion. It defines which app asks for access and where authorization returns.",
   },
   {
-    icon: Blocks,
     title: "Integration",
     body: "Atlas’s code for reading selected pages and creating summaries. It runs the product feature.",
   },
   {
-    icon: UserRound,
     title: "User connection",
     body: "Maya’s grant to that app for specific pages. A second customer authorizes their own workspace.",
   },
@@ -131,120 +119,118 @@ const concepts = [
 function RegistrationPanel() {
   return (
     <div className={styles.panel}>
-      <h2>Choose who owns the provider app</h2>
-      <div className={styles.routeGrid}>
-        <Card className={styles.routeCard}>
-          <CardContent className={styles.routeContent}>
-            <Cable aria-hidden="true" size={20} />
-            <h3>Use Composio’s app</h3>
-            <p>
-              Use this route when the managed OAuth method and available
-              permissions cover the feature. Composio maintains the provider
-              registration, credentials and redirect URI.
-            </p>
-            <p className={styles.subtle}>
-              Works in production. App-level provider limits can be shared with
-              other Composio customers.
-            </p>
-          </CardContent>
-        </Card>
-        <Card className={styles.routeCard}>
-          <CardContent className={styles.routeContent}>
-            <KeyRound aria-hidden="true" size={20} />
-            <h3>Register your own app</h3>
-            <p>
-              Choose this route for your name on the provider’s consent screen,
-              a scope outside the managed set, separate app-level quota or a
-              toolkit without managed OAuth.
-            </p>
-            <p className={styles.subtle}>
-              Register the callback shown in Composio, create a custom auth
-              config with the client credentials, then pass the config ID when
-              creating the user’s session.
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-      <p className={styles.note}>
-        In both routes, Composio handles connected-account tokens for the flows
-        described here. If you later move users to a new OAuth app, each user
-        authorizes that app once.
-      </p>
-      <div className={styles.links}>
-        <SourceLink url={oauthDocs.ownership}>
-          Managed and custom auth
-        </SourceLink>
-        <SourceLink url={oauthDocs.directory}>Managed app directory</SourceLink>
-      </div>
-      <Accordion type="multiple" className={styles.details}>
-        <AccordionItem value="methods">
+      <h2>Choose who owns the OAuth app</h2>
+      <Accordion type="multiple" className={styles.routes}>
+        <AccordionItem value="managed">
           <AccordionTrigger>
-            Which method is managed for the starter apps?
+            <span>
+              <strong>Use Composio’s app</strong>
+              <small>When its managed permissions cover your feature.</small>
+            </span>
           </AccordionTrigger>
           <AccordionContent>
             <p>
-              Composio reports managed support per authentication method. These
-              are the published toolkit settings checked on 4 Dec 2026.
+              Composio maintains the provider registration, credentials and
+              redirect URI. Managed apps work in production and may share
+              app-level provider limits across Composio customers.
             </p>
-            <div className={styles.methods}>
-              {Object.values(toolkitRegistration).map((item) => (
-                <div key={item.slug}>
-                  <SourceLink url={item.toolkitUrl}>{item.name}</SourceLink>
-                  <span>
-                    <code>OAUTH2</code> managed
-                  </span>
-                  <small>
-                    Also offered separately · {item.otherSchemes[0]}
-                  </small>
-                </div>
-              ))}
-            </div>
-          </AccordionContent>
-        </AccordionItem>
-        <AccordionItem value="handoff">
-          <AccordionTrigger>
-            What can an agent prepare for registration?
-          </AccordionTrigger>
-          <AccordionContent>
-            <p>
-              An agent can find the registration form, map the feature to
-              permissions, draft a scope justification and validate a Linear
-              manifest. The developer signs in, reviews the values, saves the
-              app and submits any required review. The provider decides
-              approval.
-            </p>
-          </AccordionContent>
-        </AccordionItem>
-        <AccordionItem value="slack">
-          <AccordionTrigger>
-            Why does Slack have two managed apps?
-          </AccordionTrigger>
-          <AccordionContent>
-            <p>
-              Slack has approved Standard, which has higher method limits.
-              Legacy has lower limits and supports four additional triggers for
-              channel, direct, bot and general received messages. Check which
-              trigger your feature needs before selecting an app.
-            </p>
-            <SourceLink url={oauthDocs.slack}>
-              Compare Slack triggers and rate limits
+            <SourceLink url={oauthDocs.directory}>
+              Managed app directory
             </SourceLink>
           </AccordionContent>
         </AccordionItem>
-        <AccordionItem value="listing">
+        <AccordionItem value="custom">
           <AccordionTrigger>
-            When is Marketplace review on the launch path?
+            <span>
+              <strong>Register your own app</strong>
+              <small>
+                For custom branding, additional permissions, separate quota or a
+                provider without managed OAuth.
+              </small>
+            </span>
           </AccordionTrigger>
           <AccordionContent>
             <p>
-              Check the provider’s direct-install rules and directory-listing
-              rules separately. Notion’s public integration can accept direct
-              authorizations before a Marketplace listing. Its 5–10 business day
-              estimate is for a first response to a listing submission.
+              Your app name appears on the provider’s consent screen. Register
+              the callback shown in Composio, create a custom auth config with
+              the client credentials, then pass its ID when creating each user’s
+              session.
             </p>
-            <SourceLink url={oauthDocs.notionListing}>
-              Notion Marketplace review
+            <SourceLink url={oauthDocs.ownership}>
+              Managed and custom auth
             </SourceLink>
+          </AccordionContent>
+        </AccordionItem>
+      </Accordion>
+      <Accordion type="single" collapsible className={styles.details}>
+        <AccordionItem value="notes">
+          <AccordionTrigger>Registration and approval details</AccordionTrigger>
+          <AccordionContent className={styles.registrationNotes}>
+            <section>
+              <h3>Who handles user tokens?</h3>
+              <p>
+                Composio handles connected-account tokens in both routes. If you
+                move users to a new OAuth app later, each user must authorize it
+                once.
+              </p>
+              <SourceLink url={oauthDocs.ownership}>
+                Managed and custom auth
+              </SourceLink>
+            </section>
+            <section>
+              <h3>Which starter apps support managed OAuth?</h3>
+              <p>
+                Composio reports managed support per authentication method.
+                These are the published toolkit settings checked on 4 Dec 2026.
+              </p>
+              <div className={styles.methods}>
+                {Object.values(toolkitRegistration).map((item) => (
+                  <div key={item.slug}>
+                    <SourceLink url={item.toolkitUrl}>{item.name}</SourceLink>
+                    <span>
+                      <code>OAUTH2</code> managed
+                    </span>
+                    <small>
+                      Also offered separately · {item.otherSchemes[0]}
+                    </small>
+                  </div>
+                ))}
+              </div>
+            </section>
+            <section>
+              <h3>What can an agent prepare?</h3>
+              <p>
+                An agent can find the registration form, map the feature to
+                permissions, draft a scope justification and validate a Linear
+                manifest. The developer signs in, reviews the values, saves the
+                app and submits any required review. The provider decides
+                approval.
+              </p>
+            </section>
+            <section>
+              <h3>Why does Slack have two managed apps?</h3>
+              <p>
+                Slack has approved Standard, which has higher method limits.
+                Legacy has lower limits and supports four additional triggers
+                for channel, direct, bot and general received messages. Check
+                which trigger your feature needs before selecting an app.
+              </p>
+              <SourceLink url={oauthDocs.slack}>
+                Compare Slack triggers and rate limits
+              </SourceLink>
+            </section>
+            <section>
+              <h3>When does Marketplace review apply?</h3>
+              <p>
+                Check the provider’s direct-install rules and directory-listing
+                rules separately. Notion’s public integration can accept direct
+                authorizations before a Marketplace listing. Its 5–10 business
+                day estimate is for a first response to a listing submission.
+              </p>
+              <SourceLink url={oauthDocs.notionListing}>
+                Notion Marketplace review
+              </SourceLink>
+            </section>
           </AccordionContent>
         </AccordionItem>
       </Accordion>
@@ -258,18 +244,9 @@ export function OAuthProcess() {
       <div className={styles.intro}>
         <h1 id="oauth-process-title">The OAuth process</h1>
         <p>
-          Follow Maya as she connects Notion to Atlas, a fictional agent that
-          summarizes the pages she chooses.
+          Register an app with the provider once. Each user then grants that app
+          access to their account.
         </p>
-      </div>
-      <div className={styles.concepts}>
-        {concepts.map((item) => (
-          <div key={item.title}>
-            <item.icon aria-hidden="true" size={17} />
-            <h2>{item.title}</h2>
-            <p>{item.body}</p>
-          </div>
-        ))}
       </div>
       <Tabs defaultValue="register" className={styles.tabs}>
         <TabsList className={styles.tabList} aria-label="OAuth lifecycle">
@@ -283,6 +260,10 @@ export function OAuthProcess() {
         <TabsContent value="connect">
           <div className={styles.panel}>
             <h2>Connect one test account</h2>
+            <p className={styles.example}>
+              Maya is connecting Notion to Atlas, a fictional agent that
+              summarizes the pages she chooses.
+            </p>
             <ol className={styles.steps}>
               {connectionSteps.map((step, index) => (
                 <li key={step.title}>
@@ -360,12 +341,30 @@ export function OAuthProcess() {
           </div>
         </TabsContent>
       </Tabs>
-      <Button asChild variant="ghost" size="sm" className={styles.manual}>
-        <a href={oauthDocs.auth} target="_blank" rel="noopener noreferrer">
-          Composio authentication guide
-          <ArrowUpRight aria-hidden="true" />
-        </a>
-      </Button>
+      <Accordion type="single" collapsible className={styles.glossary}>
+        <AccordionItem value="terms">
+          <AccordionTrigger>
+            OAuth app, integration and user connection
+          </AccordionTrigger>
+          <AccordionContent>
+            <p>
+              Maya uses Atlas, a fictional agent that summarizes selected Notion
+              pages.
+            </p>
+            <dl className={styles.terms}>
+              {concepts.map((item) => (
+                <div key={item.title}>
+                  <dt>{item.title}</dt>
+                  <dd>{item.body}</dd>
+                </div>
+              ))}
+            </dl>
+            <SourceLink url={oauthDocs.auth}>
+              Composio authentication guide
+            </SourceLink>
+          </AccordionContent>
+        </AccordionItem>
+      </Accordion>
     </section>
   );
 }

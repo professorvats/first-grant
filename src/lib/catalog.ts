@@ -14,14 +14,25 @@ function forLookup(value: string): string {
 export const latestSnapshots = `SELECT body FROM (SELECT body, checked_at, row_number() OVER (PARTITION BY slug, scenario_id ORDER BY checked_at DESC, version_id DESC) AS position FROM first_grant_guides) ranked WHERE position = 1 ORDER BY checked_at DESC`;
 
 export function catalog(stored: Guide[], query = ""): ProviderResult[] {
+  const guides = [...seedGuides, ...stored].filter(guide => guide.origin !== "research" || (guide.steps.length && guide.sources.length));
+  const productKey = (guide: Guide) => guide.provider.toLowerCase().trim() + "|" + forLookup(guide.domain);
+  const toolkitsByProduct = new Map<string, string | null>();
+  for (const guide of guides) {
+    if (!guide.toolkitSlug) continue;
+    const product = productKey(guide);
+    const existing = toolkitsByProduct.get(product);
+    toolkitsByProduct.set(product, existing === undefined || existing === guide.toolkitSlug ? guide.toolkitSlug : null);
+  }
   const groups = new Map<string, ProviderResult>();
-  for (const guide of [...seedGuides, ...stored]) {
-    if (guide.origin === "research" && (!guide.steps.length || !guide.sources.length)) continue;
-    let group = groups.get(guide.slug);
+  for (const guide of guides) {
+    const toolkitSlug = guide.toolkitSlug ?? toolkitsByProduct.get(productKey(guide)) ?? undefined;
+    const key = toolkitSlug ? "toolkit:" + toolkitSlug : guide.slug;
+    let group = groups.get(key);
     if (!group) {
       group = { origin: guide.origin, name: guide.provider, domain: guide.domain, slug: guide.slug,
+        toolkitSlug,
         description: libraryDescriptions[guide.slug] || guide.summary, scenarios: [] };
-      groups.set(guide.slug, group);
+      groups.set(key, group);
     }
     if (!group.scenarios.some(scenario => scenario.id === guide.scenarioId)) {
       group.scenarios.push({ id: guide.scenarioId, label: guide.scenario, versionId: guide.versionId });
@@ -36,7 +47,8 @@ export function catalog(stored: Guide[], query = ""): ProviderResult[] {
 export function matchSavedGuide(providers: ProviderResult[], query: string, scenarioId?: string): string | undefined {
   const normalized = forLookup(query);
   const candidates = providers.filter(provider =>
-    [provider.name, provider.domain, provider.slug].some(value => forLookup(value) === normalized)
+    [provider.name, provider.slug, ...(provider.domain === "docs.composio.dev" ? [] : [provider.domain])]
+      .some(value => forLookup(value) === normalized)
   );
   if (candidates.length !== 1) return undefined;
   const variants = candidates[0].scenarios;

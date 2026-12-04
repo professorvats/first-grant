@@ -25,7 +25,12 @@ export function useGuideResearch(onSaved: (id: string) => void) {
   const [running, setRunning] = useState(false);
   const [events, setEvents] = useState<string[]>([]);
   const [error, setError] = useState("");
-  const lastRequest = useRef({ query: "", scenario: "" });
+  const lastRequest = useRef<{
+    query: string;
+    scenario: string;
+    toolkitSlug?: string;
+    refresh: boolean;
+  }>({ query: "", scenario: "", refresh: true });
   useEffect(() => () => active.current?.abort(), []);
 
   function dismiss() {
@@ -37,12 +42,17 @@ export function useGuideResearch(onSaved: (id: string) => void) {
     setEvents([]);
   }
 
-  async function run(query: string, scenario = "") {
+  async function run(
+    query: string,
+    scenario = "",
+    toolkitSlug?: string,
+    refresh = !toolkitSlug,
+  ) {
     if (!query.trim()) return;
     active.current?.abort();
     const controller = new AbortController();
     active.current = controller;
-    lastRequest.current = { query, scenario };
+    lastRequest.current = { query, scenario, toolkitSlug, refresh };
     setTerm(query);
     setEvents([]);
     setError("");
@@ -54,7 +64,8 @@ export function useGuideResearch(onSaved: (id: string) => void) {
         body: JSON.stringify({
           query,
           ...(scenario ? { scenario } : {}),
-          refresh: true,
+          ...(toolkitSlug ? { toolkitSlug } : {}),
+          refresh,
         }),
         signal: controller.signal,
       });
@@ -130,7 +141,13 @@ export function useGuideResearch(onSaved: (id: string) => void) {
     error,
     dismiss,
     run,
-    retry: () => run(lastRequest.current.query, lastRequest.current.scenario),
+    retry: () =>
+      run(
+        lastRequest.current.query,
+        lastRequest.current.scenario,
+        lastRequest.current.toolkitSlug,
+        lastRequest.current.refresh,
+      ),
   };
 }
 

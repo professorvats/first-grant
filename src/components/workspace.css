@@ -206,6 +206,7 @@
   padding: clamp(26px, 3.6vw, 49px) clamp(20px, 3.5vw, 44px);
   position: relative;
   isolation: isolate;
+  z-index: 2;
   background: linear-gradient(111deg, #17252c 0%, #16242a 52%, #192d2d 100%);
 }
 .fg-hero-info {
@@ -318,7 +319,7 @@
   box-shadow: 0 10px 22px #070c1070;
 }
 .fg-options-pane [data-slot="command-list"] {
-  max-height: 257px;
+  max-height: min(375px, 47svh);
 }
 .fg-search-option {
   display: flex;
@@ -343,8 +344,7 @@
   font-size: 13px;
   font-weight: 620;
 }
-.fg-option-label small,
-.fg-search-help {
+.fg-option-label small {
   color: var(--muted-foreground);
   font-size: 11px;
   line-height: 1.45;
@@ -365,9 +365,6 @@
   background: #193632;
   color: var(--primary);
   border-radius: 6px;
-}
-.fg-search-help {
-  padding: 7px 9px 5px;
 }
 .fg-search-dialog {
   background: var(--card);
@@ -909,5 +906,33 @@
   .fg-workspace *::after {
     scroll-behavior: auto !important;
     transition-duration: 0ms !important;
+  }
+}
+
+.fg-option-action {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.fg-search-source {
+  display: flex;
+  border-top: 1px solid var(--border);
+  margin: 3px 5px 0;
+  padding: 6px 4px 3px;
+}
+.fg-search-source a {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.fg-search-source a:hover {
+  color: var(--primary);
+  text-decoration: underline;
+}
+@media (max-width: 420px) {
+  .fg-option-return {
+    display: none;
   }
 }

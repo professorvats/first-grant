@@ -592,9 +592,9 @@ function GuideDetails({
           {guide.origin === "research" && (
             <p className={styles.method}>
               {guide.researchMethod === "model-reviewed"
-                ? "A model reviewer checked the draft against the captured provider passages."
+                ? "A model reviewer checked the draft against the cited passages."
                 : guide.researchMethod === "extractive"
-                  ? "The researcher extracted provider instructions from the passages below."
+                  ? "The checklist uses the passages below. Each link identifies who published the guidance."
                   : "The source passages are preserved from an earlier research run."}
             </p>
           )}

@@ -1,10 +1,9 @@
 import { isIP } from "node:net";
+import { getDirectoryEntry } from "./directory-search";
 
-export function parseResearchInput(input: unknown) {
-  if (!input || typeof input !== "object") throw new Error("Enter a provider name or its public website.");
-  const value = input as Record<string,unknown>;
-  if (typeof value.query !== "string") throw new Error("Enter a provider name or its public website.");
-  const query = value.query.trim();
+function parsePublicQuery(raw: unknown) {
+  if (typeof raw !== "string") throw new Error("Enter a provider name or its public website.");
+  const query = raw.trim();
   if (!query || query.length > 256) throw new Error("Use a provider name or a short public website URL.");
   let publicQuery = query;
   if (/[./:@?#]/.test(query)) {
@@ -20,10 +19,21 @@ export function parseResearchInput(input: unknown) {
   } else if (!/^[\p{L}\p{N}][\p{L}\p{N} &+'’()_-]{0,79}$/u.test(query) || /^(localhost|intranet)$/i.test(query)) {
     throw new Error("Use an app name or a public HTTPS website.");
   }
+  return publicQuery;
+}
+
+export function parseResearchInput(input: unknown) {
+  if (!input || typeof input !== "object") throw new Error("Enter a provider name or its public website.");
+  const value = input as Record<string, unknown>;
+  const toolkit = typeof value.toolkitSlug === "string" ? getDirectoryEntry(value.toolkitSlug) : undefined;
+  if (value.toolkitSlug !== undefined && !toolkit) {
+    throw new Error("Choose an app from the OAuth directory or enter its official website.");
+  }
+  const query = toolkit?.name ?? parsePublicQuery(value.query);
   if (value.scenario !== undefined && (typeof value.scenario !== "string" || !/^[a-z0-9-]{1,90}$/i.test(value.scenario))) {
     throw new Error("Choose a scenario from the guide.");
   }
-  return { query: publicQuery, scenarioId: value.scenario as string | undefined, refresh: value.refresh === true };
+  return { query, toolkit, scenarioId: value.scenario as string | undefined, refresh: value.refresh === true };
 }
 
 

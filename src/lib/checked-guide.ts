@@ -9,6 +9,7 @@ const finding = z.object({
 
 const shape = z.object({
   versionId: z.string().regex(/^[a-zA-Z0-9-]{1,100}$/),
+  toolkitSlug: z.string().min(1).max(120).optional(),
   provider: text, slug: z.string().regex(/^[a-z0-9-]{1,120}$/), domain: text,
   scenario: text, scenarioId: z.string().regex(/^[a-zA-Z0-9-]{1,100}$/),
   summary: text, difficulty: finding, effort: finding, wait: finding, nextAction: text,

@@ -264,10 +264,15 @@ export function Workspace({
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
   }, [nav.view, nav.guideId]);
-  function run(query: string, scenario?: string) {
+  function run(
+    query: string,
+    scenario?: string,
+    toolkitSlug?: string,
+    refresh = !toolkitSlug,
+  ) {
     setSearchOpen(false);
     window.scrollTo({ top: 0, behavior: "instant" });
-    void research.run(query, scenario);
+    void research.run(query, scenario, toolkitSlug, refresh);
   }
   function openGuide(id: string) {
     setSearchOpen(false);
@@ -364,7 +369,9 @@ export function Workspace({
                 guide={nav.guide}
                 scenarios={variants}
                 onOpenGuide={openGuide}
-                onResearch={run}
+                onResearch={(query, scenario) =>
+                  run(query, scenario, nav.guide?.toolkitSlug, true)
+                }
               />
             ) : (
               <Alert className="fg-guide-error">
@@ -399,8 +406,8 @@ export function Workspace({
           <DialogHeader>
             <DialogTitle>Find a provider</DialogTitle>
             <DialogDescription id="fg-search-description">
-              Search saved guides or enter a public app website to start
-              research.
+              Search saved guides and Composio’s OAuth directory, or research a
+              public app website.
             </DialogDescription>
           </DialogHeader>
           <ProviderSearch

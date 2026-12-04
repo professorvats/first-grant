@@ -28,6 +28,7 @@ export interface Step {
 
 export interface Guide {
   versionId: string;
+  toolkitSlug?: string;
   provider: string;
   slug: string;
   domain: string;
@@ -48,6 +49,7 @@ export interface Guide {
 }
 
 export interface ProviderResult {
+  toolkitSlug?: string;
   origin?: "library" | "research";
   name: string;
   domain: string;

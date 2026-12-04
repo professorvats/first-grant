@@ -1,7 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, CornerDownLeft, Radar } from "lucide-react";
+import { ArrowRight, ArrowUpRight, CornerDownLeft, Radar } from "lucide-react";
+import {
+  directoryProviderCount,
+  searchDirectory,
+  type DirectoryHit,
+} from "@/lib/directory-search";
+import type { ProviderResult } from "@/lib/types";
 import { Button } from "./ui/button";
 import {
   Command,
@@ -11,20 +17,74 @@ import {
   CommandList,
 } from "./ui/command";
 import { ProviderMark } from "./ProviderMark";
-import type { ProviderResult } from "@/lib/types";
+
+export type StartResearch = (
+  query: string,
+  scenario?: string,
+  toolkitSlug?: string,
+) => void;
 
 type Suggestion = {
   value: string;
   title: string;
   detail: string;
-  provider?: ProviderResult;
-  query?: string;
+  slug?: string;
+  guideId?: string;
+  toolkitSlug?: string;
+  managed?: boolean;
+  matchesWebsite?: boolean;
 };
+
 interface ProviderSearchProps {
   providers: ProviderResult[];
   onOpenGuide: (id: string) => void;
-  onResearch: (query: string) => void;
+  onResearch: StartResearch;
   mode?: "inline" | "dialog";
+}
+
+function identifier(value: string) {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+function publicHost(value: string) {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/^www\./, "")
+    .split("/")[0];
+}
+
+function websiteInput(value: string): URL | null {
+  if (!value.includes(".") || /\s/.test(value)) return null;
+  try {
+    const url = new URL(
+      /^https?:\/\//i.test(value) ? value : "https://" + value,
+    );
+    return url.hostname.includes(".") ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+function providerIdentity(provider: ProviderResult) {
+  return identifier(provider.name) + "@" + publicHost(provider.domain);
+}
+
+function directorySuggestion(hit: DirectoryHit): Suggestion {
+  return {
+    value: "toolkit-" + hit.slug,
+    title: hit.name,
+    slug: hit.slug,
+    guideId: hit.guideId,
+    toolkitSlug: hit.slug,
+    managed: hit.managed,
+    matchesWebsite: hit.matchesWebsite,
+    detail: hit.managed ? "Composio-managed OAuth" : "Bring your own OAuth app",
+  };
 }
 
 export function ProviderSearch({
@@ -43,49 +103,7 @@ export function ProviderSearch({
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const trimmed = query.trim();
-  const term = trimmed
-    .toLowerCase()
-    .replace(/^https?:\/\//, "")
-    .replace(/^www\./, "")
-    .split("/")[0];
-  const local = providers.filter(
-    (provider) =>
-      provider.scenarios.length &&
-      [provider.name, provider.domain, provider.slug].some((value) =>
-        value.toLowerCase().includes(term),
-      ),
-  );
-  const matches = (remote?.term === term ? remote.providers : local).slice(
-    0,
-    5,
-  );
-  const known: Suggestion[] = matches.map((provider) => ({
-    value: "saved-" + provider.slug,
-    title: provider.name,
-    detail: provider.domain,
-    provider,
-  }));
-  const live: Suggestion[] = [];
-  if (
-    /^(google|google workspace|gmail)$/i.test(trimmed) &&
-    !matches.some((provider) => provider.name.toLowerCase() === "gmail")
-  ) {
-    live.push({
-      value: "research-gmail",
-      title: "Gmail",
-      detail: "Google Workspace · Gmail API",
-      query: "https://developers.google.com/workspace/gmail/api",
-    });
-  }
-  if (trimmed && !(/^gmail$/i.test(trimmed) && live.length)) {
-    live.push({
-      value: "research-query",
-      title: "Research “" + trimmed + "”",
-      detail: "Find official documentation and generate a guide",
-      query: trimmed,
-    });
-  }
-  const options = [...known, ...live];
+  const term = publicHost(trimmed);
   const expanded = mode === "dialog" || open;
 
   useEffect(() => {
@@ -99,17 +117,12 @@ export function ProviderSearch({
         );
         if (!response.ok) return;
         const data = (await response.json()) as { providers: ProviderResult[] };
-        if (Array.isArray(data.providers))
-          setRemote({
-            term,
-            providers: data.providers.filter(
-              (provider) => provider.scenarios.length,
-            ),
-          });
+        if (Array.isArray(data.providers) && !controller.signal.aborted)
+          setRemote({ term, providers: data.providers });
       } catch {
-        /* Keep the already loaded library available. */
+        /* The local directory and already loaded guides remain available offline. */
       }
-    }, 180);
+    }, 160);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
@@ -118,12 +131,152 @@ export function ProviderSearch({
 
   useEffect(() => {
     if (mode === "dialog") return;
-    const outside = (e: PointerEvent) => {
-      if (!root.current?.contains(e.target as Node)) setOpen(false);
+    const outside = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
   }, [mode]);
+
+  const savedBySlug = new Map(
+    providers.map((provider) => [provider.slug, provider]),
+  );
+  if (remote?.term === term) {
+    for (const provider of remote.providers)
+      savedBySlug.set(provider.slug, provider);
+  }
+  const savedProviders = Array.from(savedBySlug.values()).filter(
+    (provider) => provider.scenarios.length,
+  );
+  const hits = searchDirectory(trimmed, savedProviders, trimmed ? 12 : 10);
+  const website = websiteInput(trimmed);
+  const savedHostMatches =
+    website && term !== "docs.composio.dev"
+      ? savedProviders.filter(
+          (provider) => publicHost(provider.domain) === term,
+        )
+      : [];
+  const uniqueSavedHost =
+    website?.protocol === "https:" &&
+    !website.username &&
+    !website.password &&
+    !website.port &&
+    website.pathname === "/" &&
+    !website.search &&
+    !website.hash &&
+    new Set(savedHostMatches.map(providerIdentity)).size === 1;
+  const linkedIds = new Set(
+    hits.flatMap((hit) => (hit.guideId ? [hit.guideId] : [])),
+  );
+  const representedProviders = new Set(
+    savedProviders
+      .filter((provider) =>
+        provider.scenarios.some((scenario) =>
+          linkedIds.has(scenario.versionId),
+        ),
+      )
+      .map(providerIdentity),
+  );
+  const saved: Suggestion[] = [];
+  const directory: Suggestion[] = [];
+  for (const hit of hits) {
+    const option = directorySuggestion(hit);
+    (hit.guideId ? saved : directory).push(option);
+  }
+
+  for (const provider of savedProviders) {
+    const identity = providerIdentity(provider);
+    if (representedProviders.has(identity)) continue;
+    if (website && term === "docs.composio.dev") continue;
+    if (
+      term &&
+      ![provider.name, provider.domain, provider.slug].some((value) =>
+        value.toLowerCase().includes(term),
+      )
+    )
+      continue;
+    const associated =
+      website && term === publicHost(provider.domain)
+        ? searchDirectory(
+            provider.toolkitSlug || provider.name,
+            savedProviders,
+            3,
+          ).find((hit) =>
+            provider.scenarios.some(
+              (scenario) => scenario.versionId === hit.guideId,
+            ),
+          )
+        : undefined;
+    saved.push(
+      associated
+        ? directorySuggestion(associated)
+        : {
+            value: "saved-" + provider.slug,
+            title: provider.name,
+            slug: provider.slug,
+            guideId: provider.scenarios[0].versionId,
+            detail: provider.domain,
+          },
+    );
+    representedProviders.add(identity);
+  }
+
+  const needle = identifier(trimmed);
+  const exact = (option: Suggestion) => {
+    if (!trimmed) return false;
+    if (option.matchesWebsite) return true;
+    if (website) {
+      return Boolean(
+        uniqueSavedHost &&
+        option.guideId &&
+        savedHostMatches.some((provider) =>
+          provider.scenarios.some(
+            (scenario) => scenario.versionId === option.guideId,
+          ),
+        ),
+      );
+    }
+    return [option.title, option.slug].some(
+      (value) => value && identifier(value) === needle,
+    );
+  };
+  saved.sort((left, right) => Number(exact(right)) - Number(exact(left)));
+  directory.sort((left, right) => Number(exact(right)) - Number(exact(left)));
+  const exactSaved = saved.length > 0 && exact(saved[0]);
+  const exactDirectory = directory.length > 0 && exact(directory[0]);
+  const savedGroup = {
+    label: "Saved guides",
+    choices: saved.slice(0, trimmed ? 5 : 2),
+  };
+  const examples = directory.slice(0, 4);
+  const customExample = directory.find((option) => option.managed === false);
+  if (customExample && examples.every((option) => option.managed))
+    examples.splice(3, 1, customExample);
+  const directoryGroup = {
+    label: "OAuth directory",
+    choices: trimmed ? directory.slice(0, 7) : examples,
+  };
+  const groups =
+    exactDirectory && !exactSaved
+      ? [directoryGroup, savedGroup]
+      : [savedGroup, directoryGroup];
+  if (trimmed && !exactSaved && !exactDirectory) {
+    const liveGroup = {
+      label: "Web research",
+      choices: [
+        {
+          value: "custom-lookup",
+          title: trimmed,
+          detail: "Research official documentation for this name or website",
+        },
+      ],
+    };
+    if (website) groups.unshift(liveGroup);
+    else groups.push(liveGroup);
+  }
+  const choices = groups.flatMap((group) => group.choices);
+  const active =
+    choices.find((option) => option.value === selected) || choices[0];
 
   function select(option?: Suggestion) {
     if (!option) {
@@ -132,50 +285,26 @@ export function ProviderSearch({
       return;
     }
     setOpen(false);
-    if (option.provider) onOpenGuide(option.provider.scenarios[0].versionId);
-    else if (option.query) onResearch(option.query);
+    if (option.guideId) onOpenGuide(option.guideId);
+    else onResearch(option.title, undefined, option.toolkitSlug);
   }
 
-  function group(label: string, choices: Suggestion[]) {
-    if (!choices.length) return null;
-    return (
-      <CommandGroup heading={label}>
-        {choices.map((option) => (
-          <CommandItem
-            value={option.value}
-            key={option.value}
-            onSelect={() => select(option)}
-            className="fg-search-option"
-          >
-            {option.provider ? (
-              <ProviderMark
-                name={option.provider.name}
-                slug={option.provider.slug}
-              />
-            ) : (
-              <span className="fg-option-radar">
-                <Radar size={17} />
-              </span>
-            )}
-            <span className="fg-option-label">
-              <strong>{option.title}</strong>
-              <small>{option.detail}</small>
-            </span>
-            <CornerDownLeft
-              size={14}
-              className="fg-option-return"
-              aria-hidden="true"
-            />
-          </CommandItem>
-        ))}
-      </CommandGroup>
-    );
-  }
   return (
-    <div ref={root} className={"fg-provider-search fg-search-" + mode}>
+    <div
+      ref={root}
+      className={"fg-provider-search fg-search-" + mode}
+      onBlur={(event) => {
+        if (
+          mode === "inline" &&
+          event.relatedTarget &&
+          !event.currentTarget.contains(event.relatedTarget)
+        )
+          setOpen(false);
+      }}
+    >
       <Command
         shouldFilter={false}
-        value={selected}
+        value={active?.value || ""}
         onValueChange={setSelected}
         loop
         label="Search providers by name or website"
@@ -184,16 +313,17 @@ export function ProviderSearch({
             setOpen(false);
             input.current?.blur();
           }
-          if (event.key === "Tab" && mode === "inline") setOpen(false);
         }}
       >
         <div className="fg-command-line">
           <CommandInput
             ref={input}
             aria-label="Search providers by name or website"
+            aria-expanded={expanded}
             placeholder="App name or website"
             value={query}
             onValueChange={(value) => {
+              setSelected("");
               setQuery(value);
               setOpen(true);
             }}
@@ -208,14 +338,12 @@ export function ProviderSearch({
               size="sm"
               className="fg-find"
               onClick={() => {
-                if (!trimmed && !open) {
+                if (!trimmed) {
                   setOpen(true);
                   input.current?.focus();
                   return;
                 }
-                select(
-                  options.find((item) => item.value === selected) || options[0],
-                );
+                select(active);
               }}
             >
               Find guide
@@ -226,19 +354,55 @@ export function ProviderSearch({
         {expanded && (
           <div className="fg-options-pane">
             <CommandList>
-              {group("Saved guides", known)}
-              {group("Live research", live)}
-              {!options.length && (
-                <div className="fg-search-help">
-                  Enter an app name or its public website.
-                </div>
-              )}
+              {groups
+                .filter((group) => group.choices.length > 0)
+                .map((group) => (
+                  <CommandGroup heading={group.label} key={group.label}>
+                    {group.choices.map((option) => (
+                      <CommandItem
+                        value={option.value}
+                        key={option.value}
+                        onSelect={() => select(option)}
+                        className="fg-search-option"
+                      >
+                        {option.slug ? (
+                          <ProviderMark
+                            name={option.title}
+                            slug={option.slug}
+                          />
+                        ) : (
+                          <span className="fg-option-radar">
+                            <Radar size={17} />
+                          </span>
+                        )}
+                        <span className="fg-option-label">
+                          <strong>{option.title}</strong>
+                          <small>{option.detail}</small>
+                        </span>
+                        <span className="fg-option-action">
+                          {option.guideId ? "Open guide" : "Research"}
+                        </span>
+                        <CornerDownLeft
+                          size={14}
+                          className="fg-option-return"
+                          aria-hidden="true"
+                        />
+                      </CommandItem>
+                    ))}
+                  </CommandGroup>
+                ))}
             </CommandList>
-            {trimmed && (
-              <p className="fg-search-help">
-                For similar names, enter the provider’s official website.
-              </p>
-            )}
+            <div className="fg-search-source">
+              <a
+                href="https://docs.composio.dev/toolkits/managed-auth"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Composio directory ·{" "}
+                {directoryProviderCount.toLocaleString("en-US")} OAuth providers
+                <ArrowUpRight size={12} aria-hidden="true" />
+              </a>
+            </div>
           </div>
         )}
       </Command>

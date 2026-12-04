@@ -1,4 +1,6 @@
 import type { Guide } from "./types";
+import type { DirectoryResearchTarget } from "./directory-types";
+import { researchDirectoryGuide } from "./research/directory-guide";
 import { resolveProvider, gatherDocs } from "./research/discovery";
 import { collectEvidence } from "./research/evidence";
 import { deriveGuide } from "./research/extractive";
@@ -11,11 +13,20 @@ export async function researchGuide(
   scenario: string,
   onProgress: (message: string) => void,
   signal?: AbortSignal,
+  directoryTarget?: DirectoryResearchTarget,
 ): Promise<Guide> {
   const abort = signal ?? new AbortController().signal;
   const deadline = AbortSignal.timeout(85000);
   const budget = AbortSignal.any([abort, deadline]);
   const checkedAt = new Date().toISOString();
+  if (directoryTarget)
+    return researchDirectoryGuide(
+      directoryTarget,
+      scenario,
+      onProgress,
+      budget,
+      checkedAt,
+    );
   onProgress("Resolving the provider and its official documentation domain.");
   const identity = await resolveProvider(query, budget);
   onProgress(

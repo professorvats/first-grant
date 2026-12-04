@@ -114,6 +114,41 @@ try {
     const data = JSON.parse(result.match(/id="initial-page">([\s\S]+?)<\/script>/)[1]);
     assert.ok(data.guide.sources.some(s => new URL(s.url).hostname.endsWith("asana.com")));
     console.log("Live run produced", data.guide.steps.length, "steps,", data.guide.sources.length, "sources,", data.guide.status);
+    if (browser) {
+      const page = await browser.newPage();
+      await page.goto(base);
+      const documentId = await page.evaluate(() => window.__firstGrantDocument = crypto.randomUUID());
+      const posts = [];
+      page.on("request", request => {
+        if (request.method() === "POST" && new URL(request.url()).pathname === "/api/research") {
+          posts.push(request.postDataJSON());
+        }
+      });
+      const input = page.getByRole("combobox", { name: "Search providers by name or website" });
+      await input.fill("Dropbox");
+      await page.getByRole("option", { name: /Dropbox.*Composio-managed OAuth.*Research/i }).click();
+      await page.waitForURL("**/?guide=*", { timeout: 160000 });
+      await page.getByRole("heading", { name: "Dropbox OAuth guide" }).waitFor();
+      assert.ok(await page.getByRole("checkbox").count() > 0);
+      const sharedUrl = page.url();
+      const versionId = new URL(sharedUrl).searchParams.get("guide");
+      const { guide } = await (await fetch(base + "/api/guides/" + versionId)).json();
+      assert.equal(guide.toolkitSlug, "dropbox");
+      assert.ok(guide.sources.some(source => new URL(source.url).hostname === "docs.composio.dev"));
+      assert.deepEqual(posts, [{ query: "Dropbox", toolkitSlug: "dropbox", refresh: false }]);
+      await page.getByRole("button", { name: "Search providers", exact: true }).click();
+      await page.getByRole("dialog").getByRole("combobox").fill("Dropbox");
+      await page.getByRole("option", { name: /Dropbox.*Open guide/i }).click();
+      assert.equal(page.url(), sharedUrl);
+      assert.equal(posts.length, 1);
+      assert.equal(await page.evaluate(() => window.__firstGrantDocument), documentId);
+      const shared = await browser.newPage();
+      await shared.goto(sharedUrl);
+      await shared.getByRole("heading", { name: "Dropbox OAuth guide" }).waitFor();
+      await shared.close();
+      await page.close();
+      console.log("A directory selection generated a Dropbox checklist in place, reopened the saved version, and worked in a new browser context.");
+    }
   }
   console.log("Verified Sites Worker SSR, embedded assets, D1, catalog API, saved guide lookup and missing guide.");
 } finally {

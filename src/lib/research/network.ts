@@ -1,7 +1,33 @@
 import { lookup } from "node:dns/promises";
 import { get } from "node:https";
+import ipaddr from "ipaddr.js";
 import { publicUrl, isPublicAddress } from "./public-url";
 export { publicUrl, siteOf, isPublicAddress } from "./public-url";
+
+type Address = { address: string; family: number };
+
+export function selectPublicAddress(records: Address[]): Address | undefined {
+  const ipv4 = new Set(
+    records
+      .filter((r) => r.family === 4 && isPublicAddress(r.address))
+      .map((r) => r.address),
+  );
+  // Some DNS resolvers synthesize a NAT64 answer alongside each ordinary A record.
+  // Only ignore that exact duplicate. The socket still connects to a checked public IP.
+  const addresses = records.filter((record) => {
+    if (record.family !== 6) return true;
+    const v6 = ipaddr.parse(record.address);
+    if (v6.kind() !== "ipv6" || !v6.match(ipaddr.parseCIDR("64:ff9b::/96")))
+      return true;
+    return !ipv4.has(v6.toByteArray().slice(12).join("."));
+  });
+  if (
+    !addresses.length ||
+    addresses.some((record) => !isPublicAddress(record.address))
+  )
+    return;
+  return addresses.find((record) => record.family === 4) ?? addresses[0];
+}
 
 export async function download(
   value: string,
@@ -16,14 +42,10 @@ export async function download(
       throw new Error("URL is outside the provider's public documentation.");
     deadline.throwIfAborted();
     const addresses = await lookup(url.hostname, { all: true });
-    if (
-      !addresses.length ||
-      addresses.some((item) => !isPublicAddress(item.address))
-    )
-      throw new Error("URL has no public address.");
+    const addr = selectPublicAddress(addresses);
+    if (!addr) throw new Error("URL has no public address.");
     const current = url;
     // Connect to the exact address we examined. Keep TLS and HTTP bound to the original hostname.
-    const addr = addresses.find((item) => item.family === 4) ?? addresses[0];
     const result = await new Promise<{
       redirect?: string;
       body: string;

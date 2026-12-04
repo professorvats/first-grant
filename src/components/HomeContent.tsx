@@ -23,7 +23,7 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
 import { navigateInWorkspace } from "./Brand";
 import { ProviderMark } from "./ProviderMark";
-import { ProviderSearch } from "./ProviderSearch";
+import { ProviderSearch, type StartResearch } from "./ProviderSearch";
 
 function ProtocolSketch() {
   return (
@@ -94,7 +94,7 @@ function ProtocolSketch() {
 type HomeProps = {
   providers: ProviderResult[];
   onOpenGuide: (id: string) => void;
-  onResearch: (query: string) => void;
+  onResearch: StartResearch;
   onProcess: () => void;
 };
 type DirectoryFilter = "all" | "library" | "research";
@@ -126,8 +126,9 @@ export function HomeContent({
             Find your <span>OAuth guide.</span>
           </h1>
           <p>
-            Look up a provider’s setup steps, permissions, and review timeline.
-            Research a new app directly from its official documentation.
+            Search saved guides and Composio’s OAuth directory for setup steps
+            and review timelines. Enter any other app’s website to research it
+            live.
           </p>
           <ProviderSearch
             providers={providers}
@@ -140,7 +141,7 @@ export function HomeContent({
       <section className="fg-directory" aria-labelledby="directory-title">
         <div className="fg-section-head">
           <div>
-            <h2 id="directory-title">Provider directory</h2>
+            <h2 id="directory-title">Saved guides</h2>
             <p>
               {ready.length} {ready.length === 1 ? "provider" : "providers"} in
               your guide library

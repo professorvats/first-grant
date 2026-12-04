@@ -1,8 +1,9 @@
-import { seedGuides } from "@/data/guides";
+import { matchSavedGuide } from "@/lib/catalog";
 import { checkedGuide } from "@/lib/checked-guide";
+import { savedDirectoryProvider } from "@/lib/directory-search";
 import { researchGuide, ProviderIdentityError } from "@/lib/research";
 import { readResearchInput } from "@/lib/research-request";
-import { findSavedGuide, listProviders, saveGuide } from "@/lib/store";
+import { listProviders, saveGuide } from "@/lib/store";
 import type { ResearchEvent } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -35,16 +36,18 @@ export async function POST(request: Request) {
   } catch (e) {
     return Response.json({ error: e instanceof SyntaxError ? "Send a valid provider lookup." : (e as Error).message }, { status: 400 });
   }
-  const cached = !input.refresh && await findSavedGuide(input.query, input.scenarioId);
+  const providers = await listProviders();
+  const matched = input.toolkit ? savedDirectoryProvider(input.toolkit, providers) : undefined;
+  const savedId = input.toolkit
+    ? (input.scenarioId ? matched?.scenarios.find(s => s.id === input.scenarioId) : matched?.scenarios[0])?.versionId
+    : matchSavedGuide(providers, input.query, input.scenarioId);
+  const cached = !input.refresh && savedId;
   if (cached) return new Response(JSON.stringify({ type: "complete", message: "Opened the saved guide.", versionId: cached }) + "\n", { headers });
   let scenario = "A server-side web app connecting external users' accounts";
   if (input.scenarioId) {
-    const seed = seedGuides.find(g => g.scenarioId === input.scenarioId &&
-      [g.domain,g.provider,g.slug].includes(input.query.replace(/^https:\/\//, "").replace(/\/$/, "")));
-    const known = seed || (await listProviders(input.query)).flatMap(p => p.scenarios)
-      .find(s => s.id === input.scenarioId);
+    const known = (matched ? [matched] : providers).flatMap(p => p.scenarios).find(s => s.versionId === savedId);
     if (!known) return Response.json({ error: "Choose an available scenario or research this provider without one." }, { status: 400 });
-    scenario = "scenario" in known ? known.scenario : known.label;
+    scenario = known.label;
   }
   const q = quota();
   if (q.active >= 3 || q.runs >= Number(process.env.RESEARCH_HOURLY_LIMIT || 36)) {
@@ -66,8 +69,9 @@ export async function POST(request: Request) {
       };
       try {
         send({ type: "progress", message: "Starting live provider research." });
-        const guide = checkedGuide(await researchGuide(input.query, scenario,
-          message => send({ type: "progress", message }), abort.signal));
+        const researched = await researchGuide(input.query, scenario,
+          message => send({ type: "progress", message }), abort.signal, input.toolkit);
+        const guide = checkedGuide({ ...researched, toolkitSlug: input.toolkit?.slug });
         if (input.scenarioId) guide.scenarioId = input.scenarioId;
         await saveGuide(guide);
         send({ type: "complete", message: guide.status === "partial" ? "Saved findings and open questions." : "Guide ready.", versionId: guide.versionId });

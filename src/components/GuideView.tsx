@@ -42,8 +42,9 @@ import LinearManifest from "./LinearManifest";
 import { linearSeedDistribution } from "../lib/linear-draft-progress";
 import { RegistrationOptions } from "./OAuthProcess";
 import { ProviderMark } from "./ProviderMark";
-import { TaskAdvance, TaskBoard } from "./TaskBoard";
+import { TaskAdvance, TaskBoard, useTaskProgress } from "./TaskBoard";
 import { AgentReceipt, useBoardAgent } from "./BoardAgent";
+import { ConnectionWatch, useConnectionWatch } from "./ConnectionWatch";
 import styles from "./GuideView.module.css";
 
 type GuideProps = {
@@ -212,6 +213,7 @@ function firstStepLink(guide: Guide, step: Step) {
     if (source)
       return {
         title: notion ? "Open developer portal" : "Review Drive scopes",
+        opensPortal: notion,
         href: source.url,
       };
   }
@@ -240,10 +242,51 @@ function GuideDetails({
   const sourceNodes = useRef(new Map<string, HTMLElement>());
   const configTab = useRef<HTMLButtonElement>(null);
   const agent = useBoardAgent(guide);
+  const connection = useConnectionWatch(guide, agent.armed);
+  const { statuses, setStatus } = useTaskProgress(guide, undefined, connection.verified ? connection.stepId : undefined);
+  const portal = useRef<{stepId: string; left: boolean} | null>(null);
+  function startPortal(stepId: string) {
+    if (!agent.armed || statuses.get(stepId) === "done") return;
+    portal.current = { stepId, left: false };
+    if (statuses.get(stepId) === "todo") setStatus(stepId, "in-progress");
+  }
+  useEffect(() => {
+    if (!agent.armed) {
+      portal.current = null;
+      return;
+    }
+    function leave() {
+      if (portal.current) portal.current.left = true;
+    }
+    function returned() {
+      const handoff = portal.current;
+      if (!handoff?.left || document.hidden) return;
+      portal.current = null;
+      if (statuses.get(handoff.stepId) === "done" ||
+        (connection.watching && handoff.stepId === connection.stepId)) return;
+      // Returning opens the private completion criterion. Only its owner can attest to it.
+      movedTask.current = "";
+      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      focusTarget.current = null;
+      setTab("tasks");
+      setStepId(handoff.stepId);
+    }
+    function visibility() { if (document.hidden) leave(); else returned(); }
+    window.addEventListener("blur", leave);
+    window.addEventListener("focus", returned);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      window.removeEventListener("blur", leave);
+      window.removeEventListener("focus", returned);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, [agent.armed, statuses, connection.watching, connection.stepId]);
   const runtimeTask = !!agent.runtimeStep && agent.runtimeStep.id === stepId;
   const step = runtimeTask ? agent.runtimeStep : guide.steps.find((item) => item.id === stepId);
   const action = !runtimeTask && step && firstStepLink(guide, step);
-  const verifiedTask = runtimeTask ? !agent.running && agent.result?.status === "verified" : guide.origin === "research" && step?.verifiedByResearch === true;
+  const connectionTask = !!step && step.id === connection.stepId;
+  const verifiedTask = runtimeTask ? !agent.running && agent.result?.status === "verified"
+    : (connectionTask && connection.verified) || (guide.origin === "research" && step?.verifiedByResearch === true);
   const distribution = guide.origin === "library" && guide.slug === "linear" && linearSeedDistribution(guide.versionId);
   const hasManifest = distribution && distribution === guide.scenarioId;
   const variants = scenarios.some((item) => item.versionId === guide.versionId)
@@ -371,7 +414,7 @@ function GuideDetails({
           )}
         </TabsList>
         <TabsContent value="tasks" forceMount className={styles.panel}>
-          <TaskBoard guide={guide} agent={agent} onShowStep={openTask} onConfigure={() => {
+          <TaskBoard guide={guide} agent={agent} connection={connection} onOpenPortal={startPortal} onShowStep={openTask} onConfigure={() => {
             changeTab("configuration");
             requestAnimationFrame(() => configTab.current?.focus());
           }} />
@@ -490,6 +533,8 @@ function GuideDetails({
         {hasManifest && (
           <TabsContent value="configuration" className={styles.panel}>
             <LinearManifest
+              agent={agent}
+              onReview={() => startPortal("register")}
               distribution={distribution}
               versionId={guide.versionId}
             />
@@ -526,6 +571,13 @@ function GuideDetails({
               </SheetHeader>
               <div className={styles.sheetBody}>
                 <p>{step.action}</p>
+                {connectionTask && (connection.watching || connection.verified) && (
+                  <div aria-live="polite">
+                    <h3>{connection.verified ? "Connection verified" : "Waiting for consent"}</h3>
+                    <p>{connection.message}</p>
+                    {connection.checkedAt && <AgentReceipt result={{status: connection.verified ? "verified" : "blocked", message: connection.message, checkedAt: connection.checkedAt}} />}
+                  </div>
+                )}
                 {runtimeTask && (
                   <div aria-live="polite">
                     <h3>{agent.running || agent.result ? "Latest check" : "Ready to check"}</h3>
@@ -548,7 +600,9 @@ function GuideDetails({
                 ) : (
                   action && (
                     <Button size="sm" variant="outline" asChild>
-                      <a href={action.href} target="_blank" rel="noreferrer">
+                      <a href={action.href} target="_blank" rel="noreferrer" onClick={() => {
+                        if ("opensPortal" in action && action.opensPortal) startPortal(step.id);
+                      }}>
                         {action.title}
                         <ArrowUpRight />
                       </a>
@@ -557,6 +611,12 @@ function GuideDetails({
                 )}
                 <h3>Done when</h3>
                 <p>{step.doneWhen}</p>
+                {connectionTask && agent.armed && !connection.verified && !connection.watching && (
+                  <ConnectionWatch watch={connection} />
+                )}
+                {agent.armed && !connectionTask && statuses.get(step.id) !== "done" && (step.owner === "Developer" || step.owner === "Workspace admin") && (
+                  <p className={styles.meta}>This step happens in your account. Your confirmation records it on this board.</p>
+                )}
                 <Accordion key={step.id} type="multiple" defaultValue={verifiedTask ? ["evidence"] : []} className={styles.taskNotes}>
                   <AccordionItem value="blocker">
                     <AccordionTrigger>
@@ -585,10 +645,11 @@ function GuideDetails({
                   <Button onClick={() => void agent.run()}>Run agent</Button>
                 </SheetFooter>
               )}
-              {!verifiedTask && !runtimeTask && !(agent.linear && agent.running && step.id === "prepare") && <SheetFooter className={styles.sheetFooter}>
+              {!verifiedTask && !runtimeTask && !(connectionTask && connection.watching) && !(agent.linear && agent.running && step.id === "prepare") && <SheetFooter className={styles.sheetFooter}>
                 <TaskAdvance
                   guide={guide}
                   stepId={step.id}
+                  confirmHandoff={agent.armed && !connectionTask && step.owner !== "Agent" && step.owner !== "Provider"}
                   onMoved={() => {
                     movedTask.current = step.id;
                     setStepId("");

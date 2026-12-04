@@ -466,6 +466,12 @@
   display: block;
   font-weight: 450;
 }
+.handoffActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
 .agentResult {
   border-top: 1px solid var(--border);
   margin-top: 12px;

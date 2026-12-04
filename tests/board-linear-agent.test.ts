@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { runLinearPreparation } from "../src/lib/board-linear-agent";
+import { isAgentArmed, setAgentArmed } from "../src/lib/board-agent-watch";
 import {
   draftSignature,
   exampleLinearFields,
@@ -43,7 +44,8 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
-  if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
+  if (originalWindow)
+    Object.defineProperty(globalThis, "window", originalWindow);
   else Reflect.deleteProperty(globalThis, "window");
 });
 
@@ -135,5 +137,41 @@ test("a concurrent edit or manual move wins over an in-flight validation", async
   overrideLinearPreparation(version);
   assert.equal((await pendingMove).status, "input");
   assert.equal(hasLinearPreparation(version), false);
+  assert.equal(readLinearDraft(version).receipt, undefined);
+});
+
+test("a watcher resumes in the same tab, stays guide-scoped and honors pause and manual overrides", () => {
+  const savedTab = window.sessionStorage;
+  assert.equal(isAgentArmed(version), false);
+  setAgentArmed(version, true);
+  assert.equal(isAgentArmed(version), true);
+  assert.equal(isAgentArmed("linear-public-v1"), false);
+  Object.defineProperty(window, "sessionStorage", {
+    value: memoryStorage(),
+    configurable: true,
+  });
+  assert.equal(isAgentArmed(version), false);
+  Object.defineProperty(window, "sessionStorage", {
+    value: savedTab,
+    configurable: true,
+  });
+  assert.equal(isAgentArmed(version), true);
+  overrideLinearPreparation(version);
+  assert.equal(isAgentArmed(version), false);
+  setAgentArmed(version, true);
+  assert.equal(isAgentArmed(version), true);
+  setAgentArmed(version, false);
+  assert.equal(isAgentArmed(version), false);
+  setAgentArmed("composio-buffer-snapshot", true);
+  assert.equal(isAgentArmed("composio-buffer-snapshot"), true);
+  assert.equal(isAgentArmed(version), false);
+});
+
+test("aborting a validation before its schema resolves leaves no receipt", async () => {
+  saveLinearDraft(version, { fields: personal });
+  const controller = new AbortController();
+  const pending = runLinearPreparation(version, controller.signal);
+  controller.abort();
+  assert.equal((await pending).status, "input");
   assert.equal(readLinearDraft(version).receipt, undefined);
 });

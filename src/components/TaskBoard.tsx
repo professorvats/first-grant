@@ -56,6 +56,7 @@ import {
 } from "@/lib/linear-draft-progress";
 import type { Guide, Step } from "@/lib/types";
 import { BoardAgent, type BoardAgentState } from "./BoardAgent";
+import type { useConnectionWatch } from "./ConnectionWatch";
 import styles from "./TaskBoard.module.css";
 
 const serverSnapshot = () => null;
@@ -63,28 +64,33 @@ const serverSnapshot = () => null;
 type BoardProps = {
   guide: Guide;
   agent: BoardAgentState;
+  connection: ReturnType<typeof useConnectionWatch>;
   onShowStep: (id: string) => void;
   onConfigure: () => void;
+  onOpenPortal: (stepId: string) => void;
 };
 
 export function TaskBoard(props: BoardProps) {
   return <Board key={props.guide.versionId} {...props} />;
 }
 
-function useTaskProgress(guide: Guide, onMove?: (status: TaskStatus) => void) {
+export function useTaskProgress(guide: Guide, onMove?: (status: TaskStatus) => void, verifiedConnectionId?: string) {
   const key = taskProgressKey(guide.versionId);
   const linear =
     guide.origin === "library" &&
     guide.slug === "linear" &&
     linearSeedDistribution(guide.versionId) === guide.scenarioId;
   const verified = useMemo(
-    () =>
-      new Set(
+    () => {
+      const ids = new Set(
         guide.origin === "research"
           ? guide.steps.filter((s) => s.verifiedByResearch).map((s) => s.id)
           : [],
-      ),
-    [guide],
+      );
+      if (verifiedConnectionId) ids.add(verifiedConnectionId);
+      return ids;
+    },
+    [guide, verifiedConnectionId],
   );
   const subscribe = useCallback(
     (notify: () => void) => subscribeToProgress(key, notify, onMove),
@@ -167,17 +173,21 @@ const advanceAction = {
 export function TaskAdvance({
   guide,
   stepId,
+  confirmHandoff = false,
   onMoved,
 }: {
   guide: Guide;
   stepId: string;
+  confirmHandoff?: boolean;
   onMoved: () => void;
 }) {
   const { statuses, setStatus, verified, linearPrepared } =
     useTaskProgress(guide);
   const status = statuses.get(stepId);
   if (!status || verified.has(stepId)) return null;
-  const { label, destination } = advanceAction[status];
+  const { label, destination } = confirmHandoff && status !== "done"
+    ? { label: "Confirm completed", destination: "done" as const }
+    : advanceAction[status];
   return (
     <>
       {linearPrepared && stepId === "prepare" && (
@@ -199,14 +209,14 @@ export function TaskAdvance({
   );
 }
 
-function Board({ guide, agent, onShowStep, onConfigure }: BoardProps) {
+function Board({ guide, agent, connection, onShowStep, onConfigure, onOpenPortal }: BoardProps) {
   const [selectedGroup, setActiveGroup] = useState<TaskStatus>();
   const {
     statuses: savedStatuses,
     verified,
     setStatus,
     sessionOnly,
-  } = useTaskProgress(guide, setActiveGroup);
+  } = useTaskProgress(guide, setActiveGroup, connection.verified ? connection.stepId : undefined);
   const [dragging, setDragging] = useState<string | null>(null);
   const [insertion, setInsertion] = useState<Insertion | null>(null);
   const [announcement, setAnnouncement] = useState("");
@@ -261,9 +271,19 @@ function Board({ guide, agent, onShowStep, onConfigure }: BoardProps) {
         ? "Retry needed"
         : "Ready";
   const statuses = useMemo(() => {
-    if (!activeCheckId) return savedStatuses;
-    return new Map(savedStatuses).set(activeCheckId, checkStatus);
-  }, [savedStatuses, activeCheckId, checkStatus]);
+    const projected = new Map(savedStatuses);
+    if (activeCheckId) projected.set(activeCheckId, checkStatus);
+    if (connection.stepId && connection.watching) projected.set(connection.stepId, "in-progress");
+    return projected;
+  }, [savedStatuses, activeCheckId, checkStatus, connection.stepId, connection.watching]);
+  const previouslyWatching = useRef(false);
+  useEffect(() => {
+    if (connection.watching) setActiveGroup("in-progress");
+    else if (previouslyWatching.current && connection.verified) {
+      setActiveGroup(selected => selected === "in-progress" ? "done" : selected);
+    }
+    previouslyWatching.current = connection.watching;
+  }, [connection.watching, connection.verified]);
   const activeGroup = selectedGroup ?? initialTaskGroup(statuses);
   const steps = useMemo(() => {
     const all = new Map(guide.steps.map((step) => [step.id, step]));
@@ -390,9 +410,11 @@ function Board({ guide, agent, onShowStep, onConfigure }: BoardProps) {
       <BoardAgent
         guide={guide}
         agent={agent}
+        connection={connection}
         statuses={savedStatuses}
         onShowStep={onShowStep}
         onConfigure={onConfigure}
+        onOpenPortal={onOpenPortal}
       />
       {count === 0 ? (
         <div className={styles.noTasks}>
@@ -470,6 +492,7 @@ function Board({ guide, agent, onShowStep, onConfigure }: BoardProps) {
                 verified={verified}
                 checkId={activeCheckId}
                 checkLabel={checkLabel}
+                watchingId={connection.watching ? connection.stepId : undefined}
                 selected={activeGroup === status}
                 dragging={!!dragging}
                 insertion={insertion}

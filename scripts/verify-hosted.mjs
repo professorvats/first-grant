@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
 import { Miniflare } from "miniflare";
+import { checkConnectionContinuation } from "./verify-connection-watch.mjs";
 
 // Run the real Worker in workerd with an isolated D1 binding and the tracked migration.
 const sql = (await readFile(new URL("../drizzle/0000_guide_snapshots.sql", import.meta.url), "utf8")).trim();
@@ -261,15 +262,17 @@ async function checkLinearBoardAgent(browser, base) {
     await expect(page.locator("[data-agent-run]")).toContainText("OAuth callback URL");
     await expect(cardIn(page, "todo", prepare)).toBeVisible();
     await page.getByRole("button", {name: "Open configuration", exact: true}).click();
-    await page.getByLabel("App display name").fill("Issue Reader");
+    await page.getByLabel("App display name").fill("Acme Linear Assistant");
     await page.getByLabel("Developer or company").fill("Issue Reader Tools");
     await page.getByLabel("Public homepage").fill("https://reader.example");
     await page.getByLabel("OAuth callback URL").fill("https://reader.example/oauth/return");
 
-    // Run from the board before anyone has pressed the form's Validate button.
+    // Validation runs while Configuration is open, with no manual submit or second Run.
+    await expect(page.getByRole("tabpanel", {name: "Configuration"}).getByText(/Choose a name without/)).toBeVisible();
+    await expect(page.getByRole("link", {name: "Review in Linear", exact: true})).toHaveCount(0);
+    await page.getByLabel("App display name").fill("Issue Reader");
+    await expect(page.getByRole("link", {name: "Review in Linear", exact: true})).toBeVisible();
     await page.getByRole("tab", {name: "Tasks", exact: true}).click();
-    await expect(cardIn(page, "todo", prepare)).toBeVisible();
-    await run.click();
     await expect(cardIn(page, "done", prepare)).toBeVisible();
     await expect(cardIn(page, "todo", register)).toBeVisible();
     await checkProgress(page, 1, guide.steps.length);
@@ -282,6 +285,25 @@ async function checkLinearBoardAgent(browser, base) {
     assert.equal(manifest.oauth.client_name, "Issue Reader");
     assert.deepEqual(manifest.oauth.redirect_uris, ["https://reader.example/oauth/return"]);
     assert.ok(requests.every(request => !request.includes("reader.example")), "The board must keep draft data in this tab");
+    await page.reload();
+    await expect(page.getByRole("button", {name: "Pause agent", exact: true})).toBeVisible();
+    await expect(handoff).toBeVisible();
+    // A private portal return makes the criterion available. It cannot attest to registration.
+    await page.context().route("https://linear.app/settings/api/applications/new**", route =>
+      route.fulfill({contentType: "text/html", body: "<title>Fixture provider portal</title>"}));
+    const newTab = page.context().waitForEvent("page");
+    await handoff.click();
+    const portal = await newTab;
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await portal.close();
+    await page.bringToFront();
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    const confirmation = page.getByRole("dialog");
+    await expect(confirmation.getByText(register.doneWhen, {exact: true})).toBeVisible();
+    await expect(page.locator('[data-task-status="in-progress"] [data-task-id="register"]')).toHaveCount(1);
+    await confirmation.getByRole("button", {name: "Confirm completed"}).click();
+    await expect(cardIn(page, "done", register)).toBeVisible();
+    await expect(boardColumn(page, "done").locator('[data-task-id="register"]')).not.toContainText("Verified");
     const shared = await sharedGuideUrl(page, base);
     recipient = await browser.newPage();
     await recipient.goto(shared);
@@ -290,6 +312,14 @@ async function checkLinearBoardAgent(browser, base) {
     await recipient.getByRole("button", {name: "Run agent", exact: true}).click();
     await expect(recipient.getByRole("button", {name: "Open configuration", exact: true})).toBeVisible();
     await expect(recipient.getByRole("link", {name: "Review in Linear", exact: true})).toHaveCount(0);
+    await page.getByRole("button", {name: "Pause agent", exact: true}).click();
+    await page.getByRole("tab", {name: "Configuration", exact: true}).click();
+    await page.getByLabel("OAuth callback URL").fill("https://reader.example/changed");
+    await page.getByRole("tab", {name: "Tasks", exact: true}).click();
+    await expect(cardIn(page, "todo", prepare)).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("button", {name: "Run agent", exact: true})).toBeVisible();
+    await expect(cardIn(page, "todo", prepare)).toBeVisible();
     assert.deepEqual(errors, []);
   } finally {
     await recipient?.close();
@@ -361,6 +391,7 @@ async function checkLiveBufferBoardAgent(base) {
   assert.ok(Number.isFinite(Date.parse(proof.checkedAt)));
   assert.deepEqual((await (await fetch(path)).json()).guide, original);
   console.log("Buffer's live check confirmed OAuth ownership and observed the sign-in handoff for registration.");
+  return original;
 }
 async function checkTaskDetails(page, status, step) {
   await cardIn(page, status, step).click();
@@ -578,7 +609,8 @@ try {
   }
   if (process.argv.includes("--live")) {
     await checkLiveDriveBoardAgent(browser, base);
-    await checkLiveBufferBoardAgent(base);
+    const bufferGuide = await checkLiveBufferBoardAgent(base);
+    if (browser) await checkConnectionContinuation(browser, base, bufferGuide);
     const query = "https://developers.asana.com/docs/oauth";
     let output;
     if (browser) {

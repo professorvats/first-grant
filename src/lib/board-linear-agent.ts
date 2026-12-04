@@ -24,6 +24,7 @@ const fieldLabels: Record<keyof RegistrationFields, string> = {
 
 export async function runLinearPreparation(
   versionId: string,
+  signal?: AbortSignal,
 ): Promise<PreparationResult> {
   const distribution = linearSeedDistribution(versionId);
   if (!distribution || typeof window === "undefined") {
@@ -44,7 +45,10 @@ export async function runLinearPreparation(
   if (missing.length) {
     return {
       status: "input",
-      message: "Enter your " + new Intl.ListFormat("en").format(missing) + " in Configuration.",
+      message:
+        "Enter your " +
+        new Intl.ListFormat("en").format(missing) +
+        " in Configuration.",
     };
   }
   if (isExampleDraft(fields)) {
@@ -64,6 +68,7 @@ export async function runLinearPreparation(
     } = await import("../data/linear-manifest");
     const current = readLinearDraft(versionId);
     if (
+      signal?.aborted ||
       draftSignature(current.fields) !== signature ||
       readProgressSnapshot(overrideKey) !== manualRevision
     ) {

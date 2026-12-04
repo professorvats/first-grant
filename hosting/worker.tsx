@@ -2,6 +2,7 @@ import { renderToString } from "react-dom/server.edge";
 import { Page, type PageData } from "./page";
 import { getGuide, listProviders } from "./store";
 import { validGuideId, workspaceHref, workspaceLocation } from "../src/lib/workspace-location";
+import { POST as checkConnection } from "../src/app/api/guides/[versionId]/connection-check/route";
 import { POST as checkGuide } from "../src/app/api/guides/[versionId]/agent/route";
 import { GET as readGuide } from "../src/app/api/guides/[versionId]/route";
 import { GET as list } from "../src/app/api/providers/route";
@@ -22,10 +23,11 @@ async function serve(request: Request) {
   const url = new URL(request.url);
   const { pathname } = url;
   if (request.method === "POST" && pathname === "/api/research") return research(request);
-  const agent = /^\/api\/guides\/([a-zA-Z0-9-]{1,100})\/agent\/?$/.exec(pathname);
+  const agent = /^\/api\/guides\/([a-zA-Z0-9-]{1,100})\/(agent|connection-check)\/?$/.exec(pathname);
   if (agent) {
     if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
-    return checkGuide(request, { params: Promise.resolve({ versionId: agent[1] }) });
+    const action = agent[2] === "connection-check" ? checkConnection : checkGuide;
+    return action(request, { params: Promise.resolve({ versionId: agent[1] }) });
   }
   if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
   if (pathname === "/api/providers") return list(request);

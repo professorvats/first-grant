@@ -214,6 +214,7 @@ export function TaskLane({
   verified,
   checkId,
   checkLabel,
+  watchingId,
   selected,
   dragging,
   insertion,
@@ -225,6 +226,7 @@ export function TaskLane({
   verified: ReadonlySet<string>;
   checkId?: string;
   checkLabel: string;
+  watchingId?: string;
   selected: boolean;
   dragging: boolean;
   insertion: Insertion | null;
@@ -262,7 +264,9 @@ export function TaskLane({
                 key={step.id}
                 step={step}
                 fixedLabel={
-                  step.id === checkId
+                  step.id === watchingId
+                    ? "Watching"
+                    : step.id === checkId
                     ? checkLabel
                     : verified.has(step.id)
                       ? "Verified"

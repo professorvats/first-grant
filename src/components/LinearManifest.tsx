@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ArrowUpRight, Check, FileJson2 } from "lucide-react";
 import type { Distribution, RegistrationFields } from "../data/linear-manifest";
+import type { BoardAgentState } from "./BoardAgent";
 import {
   draftSignature,
   exampleLinearFields,
@@ -24,12 +25,6 @@ import {
 } from "@/components/ui/card";
 import styles from "./LinearManifest.module.css";
 
-const empty: RegistrationFields = {
-  appName: "",
-  developer: "",
-  homepage: "",
-  callback: "",
-};
 const fields: {
   key: keyof RegistrationFields;
   label: string;
@@ -65,12 +60,18 @@ const fields: {
 export default function LinearManifest({
   distribution,
   versionId,
+  agent,
+  onReview,
 }: {
   distribution: Distribution;
   versionId: string;
+  agent?: Pick<BoardAgentState, "armed" | "running" | "result" | "pause">;
+  onReview?: () => void;
 }) {
   const id = useId();
-  const [values, setValues] = useState<RegistrationFields>(empty);
+  const [values, setValues] = useState<RegistrationFields>(
+    () => readLinearDraft(versionId).fields,
+  );
   const [errors, setErrors] = useState<
     Partial<Record<keyof RegistrationFields, string>>
   >({});
@@ -83,26 +84,29 @@ export default function LinearManifest({
   const [errorMessage, setErrorMessage] = useState("");
   const request = useRef(0);
   const signature = draftSignature(values);
+  const agentVerifiedAt =
+    agent?.result?.status === "verified" ? agent.result.checkedAt : undefined;
   const valid =
     outcome &&
     draftSignature(outcome.validatedFrom) === signature &&
     outcome.distribution === distribution;
-  useEffect(() => {
-    const draft = readLinearDraft(versionId);
-    setValues(draft.fields);
-    return () => {
+  useEffect(
+    () => () => {
       request.current++;
-    };
-  }, [versionId]);
+    },
+    [versionId],
+  );
 
   // Rebuild the provider URL from schema-checked fields; never trust a stored redirect.
   useEffect(() => {
     const draft = readLinearDraft(versionId);
     if (valid || draft.receipt?.signature !== signature) return;
     let active = true;
+    const stillCurrent = () =>
+      active && draftSignature(readLinearDraft(versionId).fields) === signature;
     void import("../data/linear-manifest")
       .then(({ buildManifest, validateManifest, linearReviewUrl }) => {
-        if (!active) return;
+        if (!stillCurrent()) return;
         const manifest = buildManifest(values, distribution);
         if (validateManifest(manifest)) {
           setOutcome({
@@ -115,8 +119,7 @@ export default function LinearManifest({
         }
       })
       .catch(() => {
-        if (active) {
-          saveLinearDraft(versionId, { fields: values });
+        if (stillCurrent()) {
           setErrorMessage(
             "The review link could not be restored. Validate the draft again.",
           );
@@ -125,7 +128,7 @@ export default function LinearManifest({
     return () => {
       active = false;
     };
-  }, [versionId, distribution, signature, valid, values]);
+  }, [versionId, distribution, signature, valid, values, agentVerifiedAt]);
 
   function edit(next: RegistrationFields) {
     request.current++;
@@ -139,6 +142,7 @@ export default function LinearManifest({
 
   async function check(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (agent?.armed) return;
     const form = event.currentTarget;
     const currentRequest = ++request.current;
     const manualRevision = readProgressSnapshot(linearOverrideKey(versionId));
@@ -151,7 +155,12 @@ export default function LinearManifest({
         linearReviewUrl,
         registrationErrors,
       } = await import("../data/linear-manifest");
-      if (currentRequest !== request.current) return;
+      if (
+        currentRequest !== request.current ||
+        draftSignature(readLinearDraft(versionId).fields) !== signature ||
+        readProgressSnapshot(linearOverrideKey(versionId)) !== manualRevision
+      )
+        return;
       const manifest = buildManifest(values, distribution);
       if (validateManifest(manifest)) {
         const url = linearReviewUrl(manifest);
@@ -246,9 +255,23 @@ export default function LinearManifest({
             })}
           </div>
           <div className={styles.actions}>
-            <Button type="submit" size="sm" disabled={busy}>
-              {busy ? "Checking…" : "Validate configuration"}
-            </Button>
+            {agent?.armed ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={(event) => {
+                  event.preventDefault();
+                  agent.pause();
+                }}
+              >
+                Pause agent
+              </Button>
+            ) : (
+              <Button type="submit" size="sm" disabled={busy}>
+                {busy ? "Checking…" : "Validate configuration"}
+              </Button>
+            )}
             <Button
               type="button"
               size="sm"
@@ -260,6 +283,15 @@ export default function LinearManifest({
             </Button>
           </div>
           <div aria-live="polite">
+            {agent?.armed && !valid && (
+              <p className={styles.privacy}>
+                {agent.running
+                  ? "Checking your draft…"
+                  : agent.result?.status === "blocked"
+                    ? agent.result.message
+                    : "The agent checks your changes as you edit."}
+              </p>
+            )}
             {errorMessage && <p className={styles.error}>{errorMessage}</p>}
             {valid && outcome && (
               <div className={styles.success}>
@@ -272,6 +304,9 @@ export default function LinearManifest({
                 <Button asChild variant="outline" size="sm">
                   <a
                     href={outcome.url}
+                    onClick={() => {
+                      if (agent?.armed && !isExampleDraft(values)) onReview?.();
+                    }}
                     target="_blank"
                     rel="noopener noreferrer"
                   >

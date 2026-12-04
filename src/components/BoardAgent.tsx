@@ -27,6 +27,7 @@ import {
 } from "@/lib/board-agent";
 import { getDirectoryEntry } from "@/lib/directory-search";
 import { runLinearPreparation } from "@/lib/board-linear-agent";
+import { isAgentArmed, setAgentArmed } from "@/lib/board-agent-watch";
 import {
   draftSignature,
   hasLinearPreparation,
@@ -35,12 +36,14 @@ import {
   readLinearDraft,
 } from "@/lib/linear-draft-progress";
 import {
+  readProgressSnapshot,
   subscribeToProgress,
   taskProgressKey,
   type TaskStatus,
 } from "@/lib/task-progress";
 import type { Guide, Step } from "@/lib/types";
 import styles from "./TaskBoard.module.css";
+import { ConnectionWatch, type useConnectionWatch } from "./ConnectionWatch";
 
 const empty = () => null;
 const linearRunKey = (versionId: string) =>
@@ -83,7 +86,13 @@ export function useBoardAgent(guide: Guide) {
   const [handoffOnly, setHandoffOnly] = useState(false);
   const [localRun, setLocalRun] = useState<string | null>(null);
   const active = useRef<AbortController | null>(null);
-  useEffect(() => () => active.current?.abort(), []);
+  useEffect(
+    () => () => {
+      active.current?.abort();
+      active.current = null;
+    },
+    [versionId],
+  );
   const subscribe = useCallback(
     (notify: () => void) => {
       if (!linear) return subscribeAgentRun(versionId, notify);
@@ -95,6 +104,25 @@ export function useBoardAgent(guide: Guide) {
     },
     [linear, versionId],
   );
+  const subscribeWatch = useCallback(
+    (notify: () => void) => {
+      const stopDraft = subscribeToProgress(taskProgressKey(versionId), notify);
+      const stopOverride = linear
+        ? subscribeToProgress(linearOverrideKey(versionId), notify)
+        : undefined;
+      return () => {
+        stopDraft();
+        stopOverride?.();
+      };
+    },
+    [linear, versionId],
+  );
+  const readWatch = useCallback(() => {
+    if (!isAgentArmed(versionId)) return null;
+    return linear ? draftSignature(readLinearDraft(versionId).fields) : "armed";
+  }, [linear, versionId]);
+  const watchedDraft = useSyncExternalStore(subscribeWatch, readWatch, empty);
+  const armed = watchedDraft !== null;
   const snapshot = useCallback(() => {
     if (!linear) return check ? readAgentRun(versionId) : null;
     let raw = localRun;
@@ -110,8 +138,8 @@ export function useBoardAgent(guide: Guide) {
   const raw = useSyncExternalStore(subscribe, snapshot, empty);
   const result = useMemo(() => parseAgentRun(raw), [raw]);
 
-  async function run() {
-    if (active.current) return;
+  const execute = useCallback(async () => {
+    if (active.current || !isAgentArmed(versionId)) return;
     if (!linear && !check) {
       setHandoffOnly(true);
       return;
@@ -122,8 +150,18 @@ export function useBoardAgent(guide: Guide) {
     try {
       if (linear) {
         const signature = draftSignature(readLinearDraft(versionId).fields);
-        const prepared = await runLinearPreparation(versionId);
-        if (controller.signal.aborted) return;
+        const revision = readProgressSnapshot(linearOverrideKey(versionId));
+        const prepared = await runLinearPreparation(
+          versionId,
+          controller.signal,
+        );
+        if (
+          controller.signal.aborted ||
+          !isAgentArmed(versionId) ||
+          signature !== draftSignature(readLinearDraft(versionId).fields) ||
+          revision !== readProgressSnapshot(linearOverrideKey(versionId))
+        )
+          return;
         const result: AgentCheckResult = {
           status: prepared.status === "verified" ? "verified" : "blocked",
           message: prepared.message,
@@ -180,10 +218,34 @@ export function useBoardAgent(guide: Guide) {
         }
       }
     } finally {
-      if (!controller.signal.aborted) setRunning(false);
-      if (active.current === controller) active.current = null;
+      if (active.current === controller) {
+        active.current = null;
+        setRunning(false);
+      }
     }
+  }, [check, guide.sources, linear, versionId]);
+
+  function run() {
+    setAgentArmed(versionId, true);
+    return execute();
   }
+
+  function pause() {
+    setAgentArmed(versionId, false);
+    active.current?.abort();
+    active.current = null;
+    setRunning(false);
+  }
+
+  // Only local Linear edits can advance without another explicitly requested public lookup.
+  useEffect(() => {
+    if (!linear || watchedDraft === null || raw || running) return;
+    const timer = window.setTimeout(() => {
+      if (readWatch() === watchedDraft) void execute();
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [linear, watchedDraft, raw, running, readWatch, execute]);
+
   const runtimeStep = useMemo(() => {
     if (!check) return;
     const existing = guide.steps.find(
@@ -191,7 +253,17 @@ export function useBoardAgent(guide: Guide) {
     );
     return existing ? { ...check.step, id: existing.id } : check.step;
   }, [guide.steps, check]);
-  return { linear, check, runtimeStep, running, result, handoffOnly, run };
+  return {
+    linear,
+    check,
+    runtimeStep,
+    running,
+    result,
+    handoffOnly,
+    armed,
+    run,
+    pause,
+  };
 }
 export type BoardAgentState = ReturnType<typeof useBoardAgent>;
 
@@ -254,22 +326,28 @@ function configHandoff(
 export function BoardAgent({
   guide,
   agent,
+  connection,
   statuses,
   onShowStep,
   onConfigure,
+  onOpenPortal,
 }: {
   guide: Guide;
   agent: BoardAgentState;
+  connection: ReturnType<typeof useConnectionWatch>;
   statuses: ReadonlyMap<string, TaskStatus>;
   onShowStep: (id: string) => void;
   onConfigure: () => void;
+  onOpenPortal: (stepId: string) => void;
 }) {
   const { check, linear, result, running, handoffOnly } = agent;
   const needsFields = linear && result?.status === "blocked";
   const next = needsFields
     ? guide.steps.find((step) => step.id === "prepare")
     : handoffFor(guide, statuses);
-  const showResult = !running && (result || handoffOnly);
+  const showResult = !running && (result || handoffOnly || agent.armed);
+  const canPause = agent.armed && (linear || connection.supported);
+  const observingConsent = next && next.id === connection.stepId && connection.watching;
   const config = configHandoff(guide, next, result);
   const direct =
     config ??
@@ -291,6 +369,26 @@ export function BoardAgent({
       ? check.step.action
       : "This guide has no public check the agent can run. See which setup step needs your account.";
   const owner = needsFields ? "Developer" : next?.owner;
+  let title = "Setup agent";
+  let summary = intro;
+  if (connection.verified) {
+    title = "Test connection verified";
+    summary = connection.message;
+  } else if (connection.watching) {
+    title = "Watching test connection";
+    summary = connection.message;
+  } else if (connection.phase === "input" || connection.phase === "paused") {
+    title = connection.phase === "input" ? "Check your connection details" : "Connection check paused";
+    summary = connection.message;
+  } else if (running) {
+    title = "Checking…";
+    summary = linear ? "Validating your current draft." : check?.step.title ?? intro;
+  } else if (result) {
+    title = result.status === "verified" ? "Check complete" : "Needs attention";
+    summary = result.message;
+  } else if (handoffOnly) {
+    summary = next ? "This step needs someone with access to your account." : "No unfinished setup step was found.";
+  }
 
   return (
     <div className={styles.agent} data-agent-run>
@@ -299,34 +397,15 @@ export function BoardAgent({
           <Bot aria-hidden="true" />
         </span>
         <div className={styles.agentMain} aria-live="polite" aria-atomic="true">
-          <strong>
-            {running
-              ? "Checking…"
-              : result && !running
-                ? result.status === "verified"
-                  ? "Check complete"
-                  : "Needs attention"
-                : "Setup agent"}
-          </strong>
-          <p>
-            {running
-              ? linear
-                ? "Validating your current draft."
-                : check?.step.title
-              : (result?.message ??
-                (handoffOnly
-                  ? next
-                    ? "This step needs someone with access to your account."
-                    : "No unfinished setup step was found."
-                  : intro))}
-          </p>
+          <strong>{title}</strong>
+          <p>{summary}</p>
         </div>
         <Button
           variant={showResult ? "outline" : "default"}
           type="button"
           size="sm"
-          onClick={() => void agent.run()}
-          disabled={running}
+          onClick={() => canPause ? agent.pause() : void agent.run()}
+          disabled={running && !canPause}
           className={styles.runButton}
         >
           {running ? (
@@ -337,7 +416,7 @@ export function BoardAgent({
           ) : (
             <Bot aria-hidden="true" />
           )}
-          {running ? "Running…" : "Run agent"}
+          {canPause ? "Pause agent" : running ? "Running…" : "Run agent"}
         </Button>
       </div>
       {showResult && (
@@ -347,7 +426,7 @@ export function BoardAgent({
               {next ? (
                 <>
                   <span>{owner} up next</span>
-                  {instruction}
+                  {observingConsent ? next.title : instruction}
                 </>
               ) : guide.steps.length ? (
                 "All guide tasks are complete."
@@ -355,14 +434,21 @@ export function BoardAgent({
                 "See Setup details for the open questions."
               )}
             </p>
-            {next &&
+            {next && !observingConsent &&
               (direct ? (
-                <Button size="sm" asChild>
-                  <a href={direct.href} target="_blank" rel="noreferrer">
-                    {direct.label}
-                    <ArrowUpRight />
-                  </a>
-                </Button>
+                <div className={styles.handoffActions}>
+                  <Button size="sm" asChild>
+                    <a href={direct.href} target="_blank" rel="noreferrer" onClick={() => {
+                      if (agent.armed) onOpenPortal(next.id);
+                    }}>
+                      {direct.label}
+                      <ArrowUpRight />
+                    </a>
+                  </Button>
+                  {agent.armed && statuses.get(next.id) === "in-progress" && (
+                    <Button size="sm" variant="ghost" onClick={() => onShowStep(next.id)}>Review completion</Button>
+                  )}
+                </div>
               ) : (
                 <Button
                   type="button"
@@ -379,13 +465,16 @@ export function BoardAgent({
           {result && (
             <details className={styles.agentProof}>
               <summary>
-                Check details <ChevronDown size={13} />
+                {connection.phase === "idle" ? "Check details" : "Setup check details"} <ChevronDown size={13} />
               </summary>
+              {summary !== result.message && <p>{result.message}</p>}
               <AgentReceipt result={result} />
+              {canPause && result.status === "blocked" && !linear && <Button size="sm" variant="outline" onClick={() => void agent.run()}>Retry check</Button>}
             </details>
           )}
         </div>
       )}
+      {connection.supported && (agent.armed || connection.verified) && <ConnectionWatch watch={connection} />}
     </div>
   );
 }

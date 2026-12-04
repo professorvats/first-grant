@@ -1,18 +1,14 @@
-import { HomeContent } from "../src/components/HomeContent";
-import { GuideView } from "../src/components/GuideView";
-import { PageChrome } from "../src/components/PageChrome";
-import NotFound from "../src/app/not-found";
+import { Workspace } from "../src/components/Workspace";
 import type { Guide, ProviderResult } from "../src/lib/types";
+import type { WorkspaceView } from "../src/lib/workspace-location";
 
-export type PageData =
-  | { page: "home"; providers: ProviderResult[] }
-  | { page: "guide"; guide: Guide; scenarios: ProviderResult["scenarios"] }
-  | { page: "missing" };
+export interface PageData {
+  providers: ProviderResult[];
+  guide: Guide | null;
+  guideId?: string;
+  view: WorkspaceView;
+}
 
 export function Page({ data }: { data: PageData }) {
-  return <PageChrome>
-    {data.page === "home" && <HomeContent providers={data.providers} />}
-    {data.page === "guide" && <GuideView key={data.guide.versionId} guide={data.guide} scenarios={data.scenarios} />}
-    {data.page === "missing" && <NotFound />}
-  </PageChrome>;
+  return <Workspace providers={data.providers} initialGuide={data.guide} initialGuideId={data.guideId} initialView={data.view} />;
 }

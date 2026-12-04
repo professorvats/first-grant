@@ -1,120 +1,253 @@
+"use client";
+
+import { useState } from "react";
 import {
   ArrowRight,
+  ArrowUpRight,
   BookOpen,
-  CircleCheck,
-  Globe2,
-  ListChecks,
+  FileSearch,
+  Layers2,
+  Network,
+  Search,
 } from "lucide-react";
-import Link from "next/link";
-import { ProviderSearch } from "@/components/ProviderSearch";
-import { ProviderMark } from "@/components/ProviderMark";
 import type { ProviderResult } from "@/lib/types";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import {
+  Card,
+  CardContent,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "./ui/card";
+import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
+import { navigateInWorkspace } from "./Brand";
+import { ProviderMark } from "./ProviderMark";
+import { ProviderSearch } from "./ProviderSearch";
 
-function RouteLines() {
+function ProtocolSketch() {
   return (
     <svg
-      className="route-lines"
-      viewBox="0 0 1200 262"
-      preserveAspectRatio="none"
+      className="fg-protocol-sketch"
+      viewBox="0 0 340 190"
+      fill="none"
       aria-hidden="true"
     >
-      <g fill="none" stroke="currentColor" strokeWidth="1.2">
-        <path d="M0 72h46q13 0 21 10l42 52q8 10 21 10h29M0 126h41q10 0 16 7l33 37q8 9 20 9h37M0 193h35q14 0 24 10l22 22q8 8 21 8h22" />
-        <path d="M1200 56h-50q-13 0-22 10l-39 43q-8 9-21 9h-23m155-30h-31q-11 0-19 9l-59 67q-7 8-20 8h-35m164 28h-58q-13 0-21 9l-15 16q-8 8-20 8h-16" />
+      <defs>
+        <pattern
+          id="fg-protocol-dot"
+          width="14"
+          height="14"
+          patternUnits="userSpaceOnUse"
+        >
+          <circle cx="3" cy="3" r=".9" fill="#779198" opacity=".42" />
+        </pattern>
+      </defs>
+      <rect width="340" height="190" fill="url(#fg-protocol-dot)" />
+      <g
+        stroke="#3d6b67"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      >
+        <path d="M8 45h50l36 37h39m76 13h24l33-34h62M29 151h49l38-39h17" />
+        <path d="M16 88h43l17 17h56m76 3h30l35 34h54" strokeDasharray="3 5" />
       </g>
-      <g fill="var(--hero)" stroke="currentColor" strokeWidth="1.2">
-        <circle cx="160" cy="144" r="3.5" />
-        <circle cx="148" cy="179" r="3.5" />
-        <circle cx="125" cy="233" r="3.5" />
-        <circle cx="1044" cy="118" r="3.5" />
-        <circle cx="1035" cy="172" r="3.5" />
-        <circle cx="1069" cy="233" r="3.5" />
+      <g fill="#15272a" stroke="#529487">
+        <rect x="2" y="39" width="12" height="12" rx="3" />
+        <rect x="318" y="55" width="12" height="12" rx="3" />
+        <rect x="22" y="145" width="12" height="12" rx="3" />
+        <rect x="318" y="136" width="12" height="12" rx="3" />
+      </g>
+      <circle cx="172" cy="99" r="54" stroke="#2b4142" strokeDasharray="3 6" />
+      <path
+        d="m172 47 43 25v51l-43 25-43-25V72z"
+        fill="#152a29"
+        stroke="#3a655d"
+        strokeWidth="1.5"
+      />
+      <path
+        d="m172 56 35.5 20.5v42L172 139l-35.5-20.5v-42z"
+        fill="#15302c"
+        stroke="#61cbb1"
+        strokeWidth="1.4"
+      />
+      <g
+        transform="translate(149 76)"
+        stroke="#78e8ca"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M24 20a9.5 9.5 0 1 0-8.8 9.4L20 34h5v4h4v4h7v-7L23.4 22.4z" />
+        <circle cx="13" cy="18" r="2" />
+      </g>
+      <g fill="#70d9bd">
+        <circle cx="77" cy="65" r="2.6" />
+        <circle cx="251" cy="77" r="2.6" />
+        <circle cx="98" cy="130" r="2.6" />
       </g>
     </svg>
   );
 }
 
-export function HomeContent({ providers }: { providers: ProviderResult[] }) {
-  const guides = providers.filter((provider) => provider.scenarios.length > 0);
+type HomeProps = {
+  providers: ProviderResult[];
+  onOpenGuide: (id: string) => void;
+  onResearch: (query: string) => void;
+  onProcess: () => void;
+};
+type DirectoryFilter = "all" | "library" | "research";
+
+export function HomeContent({
+  providers,
+  onOpenGuide,
+  onResearch,
+  onProcess,
+}: HomeProps) {
+  const [filter, setFilter] = useState<DirectoryFilter>("all");
+  const ready = providers.filter((provider) => provider.scenarios.length);
+  function origin(provider: ProviderResult) {
+    return (
+      provider.origin ??
+      (["google-drive", "linear", "notion"].includes(provider.slug)
+        ? "library"
+        : "research")
+    );
+  }
+  const filtered = ready.filter(
+    (item) => filter === "all" || origin(item) === filter,
+  );
   return (
-    <main id="main" className="home-main">
-      <section className="hero" aria-labelledby="home-title">
-        <RouteLines />
-        <div className="hero-content">
-          <h1 id="home-title">
-            Which app should your
-            <br />
-            <em>users connect?</em>
+    <div className="fg-library">
+      <section className="fg-hero" aria-labelledby="library-title">
+        <div className="fg-hero-info">
+          <h1 id="library-title">
+            Find your <span>OAuth guide.</span>
           </h1>
           <p>
-            Open an OAuth guide or research a new app live.
-            <br className="wide-only" /> Find the permissions, review timelines,
-            and steps to launch.
+            Look up a provider’s setup steps, permissions, and review timeline.
+            Research a new app directly from its official documentation.
           </p>
-          <ProviderSearch providers={providers} />
+          <ProviderSearch
+            providers={providers}
+            onOpenGuide={onOpenGuide}
+            onResearch={onResearch}
+          />
         </div>
+        <ProtocolSketch />
       </section>
-      <section id="library" className="library standard-width">
-        <div className="section-heading">
-          <h2>Guide library</h2>
-          <span className="meta-count">
-            <BookOpen size={15} aria-hidden="true" />
-            {guides.length}{" "}
-            {guides.length === 1 ? "saved guide" : "saved guides"}
-          </span>
-        </div>
-        <div className="provider-list">
-          {guides.map((provider) => (
-            <Link
-              key={provider.slug}
-              className="provider-row"
-              href={"/g/" + encodeURIComponent(provider.scenarios[0].versionId)}
+      <section className="fg-directory" aria-labelledby="directory-title">
+        <div className="fg-section-head">
+          <div>
+            <h2 id="directory-title">Provider directory</h2>
+            <p>
+              {ready.length} {ready.length === 1 ? "provider" : "providers"} in
+              your guide library
+            </p>
+          </div>
+          <Tabs
+            value={filter}
+            onValueChange={(value) => setFilter(value as DirectoryFilter)}
+          >
+            <TabsList
+              aria-label="Filter guide directory"
+              className="fg-directory-tabs"
             >
-              <ProviderMark slug={provider.slug} name={provider.name} />
-              <div className="provider-text">
-                <h3>{provider.name}</h3>
+              <TabsTrigger value="all">All guides</TabsTrigger>
+              <TabsTrigger value="library">Starter</TabsTrigger>
+              <TabsTrigger value="research">Researched</TabsTrigger>
+            </TabsList>
+          </Tabs>
+        </div>
+        <div className="fg-provider-grid">
+          {filtered.map((provider) => (
+            <Card className="fg-provider-card" key={provider.slug}>
+              <CardHeader className="fg-provider-head">
+                <ProviderMark slug={provider.slug} name={provider.name} />
+                <Badge variant="outline" className="fg-provider-badge">
+                  {origin(provider) === "library" ? (
+                    <>
+                      <BookOpen />
+                      Starter guide
+                    </>
+                  ) : (
+                    <>
+                      <FileSearch />
+                      Researched
+                    </>
+                  )}
+                </Badge>
+              </CardHeader>
+              <CardContent className="fg-provider-copy">
+                <CardTitle>
+                  <a
+                    href={
+                      "/?guide=" +
+                      encodeURIComponent(provider.scenarios[0].versionId)
+                    }
+                    onClick={(event) =>
+                      navigateInWorkspace(event, () =>
+                        onOpenGuide(provider.scenarios[0].versionId),
+                      )
+                    }
+                  >
+                    {provider.name}
+                  </a>
+                </CardTitle>
                 <p>{provider.description}</p>
-              </div>
-              <span className="row-guide">
-                Open guide <ArrowRight size={16} aria-hidden="true" />
-              </span>
-            </Link>
+              </CardContent>
+              <CardFooter className="fg-provider-footer">
+                <span>
+                  <Layers2 size={14} />
+                  {provider.scenarios.length}{" "}
+                  {provider.scenarios.length === 1 ? "scenario" : "scenarios"}
+                </span>
+                <ArrowRight size={16} />
+              </CardFooter>
+            </Card>
           ))}
         </div>
+        {!filtered.length && (
+          <Card className="fg-empty">
+            <CardContent>
+              <Search size={22} />
+              <h3>
+                {filter === "research"
+                  ? "No researched guides yet"
+                  : "No guides here yet"}
+              </h3>
+              <p>
+                Enter a provider name or website above to research its OAuth
+                requirements.
+              </p>
+            </CardContent>
+          </Card>
+        )}
       </section>
-      <section
-        id="how-it-works"
-        className="how standard-width"
-        aria-labelledby="how-title"
-      >
-        <h2 id="how-title">How it works</h2>
-        <div className="how-items">
+      <Card className="fg-process-callout">
+        <CardContent>
+          <span className="fg-process-icon">
+            <Network size={19} />
+          </span>
           <div>
-            <Globe2 aria-hidden="true" />
-            <h3>Choose a provider</h3>
+            <h2>How OAuth works</h2>
             <p>
-              Open a ready guide or enter an app website to start fresh
-              research.
+              Follow the path from app registration to a user’s first authorized
+              connection.
             </p>
           </div>
-          <div>
-            <CircleCheck aria-hidden="true" />
-            <h3>Check the evidence</h3>
-            <p>
-              See what the provider documents, what was tested, and what still
-              needs confirmation.
-            </p>
-          </div>
-          <div>
-            <ListChecks aria-hidden="true" />
-            <h3>Work through setup</h3>
-            <p>
-              Follow your checklist and share the same scenario and sources with
-              your team.
-            </p>
-          </div>
-        </div>
-      </section>
-    </main>
+          <Button variant="ghost" asChild>
+            <a
+              href="/?view=process"
+              onClick={(event) => navigateInWorkspace(event, onProcess)}
+            >
+              View process
+              <ArrowUpRight size={15} />
+            </a>
+          </Button>
+        </CardContent>
+      </Card>
+    </div>
   );
 }

@@ -19,7 +19,7 @@ export function catalog(stored: Guide[], query = ""): ProviderResult[] {
     if (guide.origin === "research" && (!guide.steps.length || !guide.sources.length)) continue;
     let group = groups.get(guide.slug);
     if (!group) {
-      group = { name: guide.provider, domain: guide.domain, slug: guide.slug,
+      group = { origin: guide.origin, name: guide.provider, domain: guide.domain, slug: guide.slug,
         description: libraryDescriptions[guide.slug] || guide.summary, scenarios: [] };
       groups.set(guide.slug, group);
     }

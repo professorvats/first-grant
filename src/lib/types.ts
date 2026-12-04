@@ -48,6 +48,7 @@ export interface Guide {
 }
 
 export interface ProviderResult {
+  origin?: "library" | "research";
   name: string;
   domain: string;
   slug: string;

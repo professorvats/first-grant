@@ -24,7 +24,8 @@ try {
   const homepage = await fetch(base);
   assert.equal(homepage.status, 200);
   const html = await homepage.text();
-  assert.match(html, /Which app should your/);
+  assert.match(html, /class="dark"/);
+  assert.match(html, /data-slot="sidebar"/);
   assert.match(html, /id="initial-page"/);
   for (const path of html.match(/\/assets\/[\w.-]+\.(?:js|css)/g)) {
     assert.equal((await fetch(base + path)).status, 200);
@@ -33,8 +34,13 @@ try {
   assert.equal(providers.providers[0].name, "Notion");
   const cached = await fetch(base + "/api/research", { method: "POST", body: JSON.stringify({ query: "Notion" }) });
   assert.equal((await cached.json()).versionId, "notion-direct-v1");
-  assert.equal((await fetch(base + "/g/missing-guide")).status, 404);
-  assert.match(await (await fetch(base + "/g/linear-private-v1")).text(), /Prepare app configuration/);
+  assert.equal((await fetch(base + "/api/guides/missing-guide")).status, 404);
+  const legacy = await fetch(base + "/g/linear-private-v1", { redirect: "manual" });
+  assert.equal(legacy.status, 308);
+  assert.equal(legacy.headers.get("location"), base + "/?guide=linear-private-v1");
+  const guideResponse = await fetch(base + "/api/guides/linear-private-v1");
+  assert.equal((await guideResponse.json()).guide.provider, "Linear");
+  assert.match(await (await fetch(base + "/?view=process")).text(), /The OAuth process/);
   if (process.argv.includes("--browser")) {
     const { chromium } = await import("@playwright/test");
     browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {});
@@ -42,13 +48,24 @@ try {
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(base);
-    const query = page.getByRole("combobox", { name: "Provider name or website" });
+    const documentId = await page.evaluate(() => window.__firstGrantDocument = crypto.randomUUID());
+    const query = page.getByRole("combobox", { name: "Search providers by name or website" });
     await query.fill("Notion");
     await query.press("Enter");
-    await page.waitForURL("**/g/notion-direct-v1");
-    await page.locator("select#scenario").selectOption("notion-marketplace-v1");
-    await page.waitForURL("**/g/notion-marketplace-v1");
-    await page.goto(base + "/g/linear-private-v1");
+    await page.waitForURL("**/?guide=notion-direct-v1");
+    await page.getByRole("combobox", { name: "Your scenario" }).click();
+    await page.getByRole("option", { name: /Marketplace/i }).click();
+    await page.waitForURL("**/?guide=notion-marketplace-v1");
+    await page.getByRole("tab", { name: /Sources & evidence/ }).click();
+    await page.goBack();
+    await page.waitForURL("**/?guide=notion-direct-v1");
+    await page.getByRole("link", { name: "OAuth process", exact: true }).click();
+    await page.waitForURL("**/?view=process");
+    await page.getByRole("tab", { name: "First connection" }).click();
+    await page.getByRole("link", { name: "Linear", exact: true }).first().click();
+    await page.waitForURL("**/?guide=linear-private-v1");
+    assert.equal(await page.evaluate(() => window.__firstGrantDocument), documentId);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), "dark");
     await page.getByRole("button", { name: "Use example details" }).click();
     await page.getByLabel("App display name").fill("Acme Linear Assistant");
     await page.getByRole("button", { name: "Validate configuration" }).click();
@@ -59,17 +76,41 @@ try {
     await link.waitFor();
     assert.equal(new URL(await link.getAttribute("href")).hostname, "linear.app");
     assert.deepEqual(errors, []);
-    console.log("Browser passed home search, scenario switching, invalid and corrected Linear drafts.");
+    const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await mobile.goto(base + "/?guide=drive-whole-v1");
+    await mobile.getByRole("button", { name: "Open navigation" }).click();
+    const sheet = mobile.getByRole("dialog");
+    await sheet.getByRole("link", { name: "OAuth process", exact: true }).click();
+    await mobile.waitForURL("**/?view=process");
+    await mobile.getByRole("heading", {name:"The OAuth process"}).waitFor();
+    assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await mobile.close();
+    console.log("Browser passed dark SPA navigation, search, browser history, mobile sidebar and Linear handoff.");
   }
   if (process.argv.includes("--live")) {
-    const response = await fetch(base + "/api/research", {
-      method: "POST", body: JSON.stringify({ query: "https://developers.asana.com/docs/oauth" }),
-    });
-    const events = (await response.text()).trim().split("\n").map(s => JSON.parse(s));
+    const query = "https://developers.asana.com/docs/oauth";
+    let output;
+    if (browser) {
+      const probe = await browser.newPage();
+      await probe.goto(base);
+      const before = await probe.evaluate(() => window.__firstGrantDocument = crypto.randomUUID());
+      const pending = probe.waitForResponse(response => response.url() === base + "/api/research");
+      await probe.getByRole("combobox", { name: "Search providers by name or website" }).fill(query);
+      await probe.getByRole("option", {name:/Research/}).click();
+      output = await (await pending).text();
+      await probe.waitForURL("**/?guide=*", {timeout:120000});
+      await probe.getByRole("heading", {name:/Asana/}).first().waitFor();
+      assert.equal(await probe.evaluate(() => window.__firstGrantDocument), before);
+      await probe.close();
+    } else {
+      const response = await fetch(base + "/api/research", {method:"POST", body:JSON.stringify({query})});
+      output = await response.text();
+    }
+    const events = output.trim().split("\n").map(s => JSON.parse(s));
     assert.ok(events.some(e => e.type === "progress"));
     const final = events.at(-1);
     assert.equal(final.type, "complete", final.message);
-    const result = await (await fetch(base + "/g/" + final.versionId)).text();
+    const result = await (await fetch(base + "/?guide=" + final.versionId)).text();
     const data = JSON.parse(result.match(/id="initial-page">([\s\S]+?)<\/script>/)[1]);
     assert.ok(data.guide.sources.some(s => new URL(s.url).hostname.endsWith("asana.com")));
     console.log("Live run produced", data.guide.steps.length, "steps,", data.guide.sources.length, "sources,", data.guide.status);

@@ -1,4 +1,6 @@
 import * as esbuild from "esbuild";
+import postcss from "postcss";
+import tailwind from "@tailwindcss/postcss";
 import { basename, dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { rm, mkdir, cp, readFile } from "node:fs/promises";
@@ -6,10 +8,6 @@ import { rm, mkdir, cp, readFile } from "node:fs/promises";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const dist = resolve(root, "dist");
 const hosting = (name) => resolve(root, "hosting", name);
-const uiAliases = {
-  "next/link": hosting("navigation.tsx"),
-  "next/navigation": hosting("navigation.tsx"),
-};
 const shared = {
   absWorkingDir: root, bundle: true, format: "esm", platform: "browser", target: "es2022", jsx: "automatic",
   minifyWhitespace: true, minifySyntax: true, legalComments: "none",
@@ -17,9 +15,19 @@ const shared = {
   // Stable CSS-module names must match in both the independent SSR and browser builds.
   minifyIdentifiers: false, logLevel: "warning",
 };
+const utilityStyles = {
+  name: "workspace-tailwind",
+  setup(build) {
+    build.onLoad({ filter: /[\/]app[\/]globals\.css$/ }, async ({ path }) => {
+      const source = await readFile(path, "utf8");
+      const result = await postcss([tailwind({ base: root, optimize: true })]).process(source, { from: path });
+      return { contents: result.css, loader: "css", resolveDir: dirname(path) };
+    });
+  },
+};
 const client = await esbuild.build({
   ...shared, entryPoints: ["hosting/client.tsx"], entryNames: "app-[hash]", outdir: ".site-build",
-  assetNames: "[name]-[hash]", publicPath: "/assets", alias: uiAliases, write: false,
+  assetNames: "[name]-[hash]", publicPath: "/assets", plugins: [utilityStyles], write: false,
 });
 const types = { ".js": "text/javascript;charset=utf-8", ".css": "text/css;charset=utf-8", ".woff2": "font/woff2", ".svg": "image/svg+xml" };
 const assets = {};
@@ -41,7 +49,7 @@ await mkdir(resolve(dist, ".openai"), { recursive: true });
 await esbuild.build({
   ...shared, entryPoints: ["hosting/worker.tsx"], outfile: resolve(dist, "server/index.js"),
   alias: {
-    ...uiAliases, "@/lib/store": hosting("store.ts"),
+    "@/lib/store": hosting("store.ts"),
     "node:net": hosting("network-primitives.ts"), "node:crypto": hosting("network-primitives.ts"),
   },
   external: ["cloudflare:workers"], inject: [hosting("runtime-env.ts")],

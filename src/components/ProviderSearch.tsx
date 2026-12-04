@@ -1,271 +1,247 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { useRouter } from "next/navigation";
-import { ArrowRight, CornerDownLeft, Search, Telescope } from "lucide-react";
-import type { ProviderResult } from "@/lib/types";
+import { useEffect, useRef, useState } from "react";
+import { ArrowRight, CornerDownLeft, Radar } from "lucide-react";
+import { Button } from "./ui/button";
+import {
+  Command,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "./ui/command";
 import { ProviderMark } from "./ProviderMark";
-import { ResearchActivity, useGuideResearch } from "./ResearchActivity";
+import type { ProviderResult } from "@/lib/types";
 
-export function ProviderSearch({ providers }: { providers: ProviderResult[] }) {
-  const router = useRouter();
-  const research = useGuideResearch();
+type Suggestion = {
+  value: string;
+  title: string;
+  detail: string;
+  provider?: ProviderResult;
+  query?: string;
+};
+interface ProviderSearchProps {
+  providers: ProviderResult[];
+  onOpenGuide: (id: string) => void;
+  onResearch: (query: string) => void;
+  mode?: "inline" | "dialog";
+}
+
+export function ProviderSearch({
+  providers,
+  onOpenGuide,
+  onResearch,
+  mode = "inline",
+}: ProviderSearchProps) {
   const [query, setQuery] = useState("");
-  const [open, setOpen] = useState(false);
-  const [selected, setSelected] = useState(0);
-  const [remoteMatches, setRemoteMatches] = useState<{
+  const [open, setOpen] = useState(mode === "dialog");
+  const [selected, setSelected] = useState("");
+  const [remote, setRemote] = useState<{
     term: string;
     providers: ProviderResult[];
   } | null>(null);
-  const wrapper = useRef<HTMLDivElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const trimmed = query.trim();
-  const normalized =
-    trimmed
-      .toLowerCase()
-      .replace(/^https?:\/\//, "")
-      .replace(/^www\./, "")
-      .split("/")[0] || "";
-  const localMatches = providers
-    .filter(
-      (provider) =>
-        provider.scenarios.length > 0 &&
-        (!normalized ||
-          [provider.name, provider.domain, provider.slug].some((value) =>
-            value.toLowerCase().includes(normalized),
-          )),
-    )
-    .slice(0, 5);
-  const matches =
-    remoteMatches?.term === normalized ? remoteMatches.providers : localMatches;
+  const term = trimmed
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/^www\./, "")
+    .split("/")[0];
+  const local = providers.filter(
+    (provider) =>
+      provider.scenarios.length &&
+      [provider.name, provider.domain, provider.slug].some((value) =>
+        value.toLowerCase().includes(term),
+      ),
+  );
+  const matches = (remote?.term === term ? remote.providers : local).slice(
+    0,
+    5,
+  );
+  const known: Suggestion[] = matches.map((provider) => ({
+    value: "saved-" + provider.slug,
+    title: provider.name,
+    detail: provider.domain,
+    provider,
+  }));
+  const live: Suggestion[] = [];
+  if (
+    /^(google|google workspace|gmail)$/i.test(trimmed) &&
+    !matches.some((provider) => provider.name.toLowerCase() === "gmail")
+  ) {
+    live.push({
+      value: "research-gmail",
+      title: "Gmail",
+      detail: "Google Workspace · Gmail API",
+      query: "https://developers.google.com/workspace/gmail/api",
+    });
+  }
+  if (trimmed && !(/^gmail$/i.test(trimmed) && live.length)) {
+    live.push({
+      value: "research-query",
+      title: "Research “" + trimmed + "”",
+      detail: "Find official documentation and generate a guide",
+      query: trimmed,
+    });
+  }
+  const options = [...known, ...live];
+  const expanded = mode === "dialog" || open;
+
   useEffect(() => {
-    if (!open || normalized.length < 2) return;
+    if (!expanded || term.length < 2) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       try {
         const response = await fetch(
-          "/api/providers?q=" + encodeURIComponent(normalized),
+          "/api/providers?q=" + encodeURIComponent(term),
           { signal: controller.signal },
         );
         if (!response.ok) return;
         const data = (await response.json()) as { providers: ProviderResult[] };
-        if (Array.isArray(data.providers)) {
-          setRemoteMatches({
-            term: normalized,
-            providers: data.providers
-              .filter((provider) => provider.scenarios.length > 0)
-              .slice(0, 5),
+        if (Array.isArray(data.providers))
+          setRemote({
+            term,
+            providers: data.providers.filter(
+              (provider) => provider.scenarios.length,
+            ),
           });
-        }
       } catch {
-        /* The server-rendered library stays searchable while offline. */
+        /* Keep the already loaded library available. */
       }
-    }, 160);
+    }, 180);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [normalized, open]);
-  const offerGmail =
-    /^(google|google workspace|gmail)$/i.test(trimmed) &&
-    !matches.some((provider) => provider.slug === "gmail");
-  const researchIndex = matches.length + (offerGmail ? 1 : 0);
-  const offerLookup =
-    trimmed.length > 0 && !(offerGmail && normalized === "gmail");
-  const count = researchIndex + (offerLookup ? 1 : 0);
-  const show = open && count > 0 && !research.running;
+  }, [expanded, term]);
 
   useEffect(() => {
-    function outside(event: PointerEvent) {
-      if (wrapper.current && !wrapper.current.contains(event.target as Node))
-        setOpen(false);
-    }
-    function shortcut(event: globalThis.KeyboardEvent) {
-      const target = event.target as HTMLElement;
-      if (
-        event.key === "/" &&
-        !event.metaKey &&
-        !event.ctrlKey &&
-        !event.altKey &&
-        !target.isContentEditable &&
-        !["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)
-      ) {
-        event.preventDefault();
-        input.current?.focus();
-      }
-    }
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", shortcut);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", shortcut);
+    if (mode === "dialog") return;
+    const outside = (e: PointerEvent) => {
+      if (!root.current?.contains(e.target as Node)) setOpen(false);
     };
-  }, []);
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [mode]);
 
-  function select(index: number) {
-    const match = matches[index];
-    setOpen(false);
-    if (match)
-      router.push("/g/" + encodeURIComponent(match.scenarios[0].versionId));
-    else if (offerGmail && index === matches.length)
-      void research.run("https://developers.google.com/workspace/gmail/api");
-    else if (trimmed) void research.run(trimmed);
-    else input.current?.focus();
-  }
-  function onKey(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key === "Escape") {
-      setOpen(false);
-      return;
-    }
-    if (event.key === "Tab") {
-      setOpen(false);
-      return;
-    }
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
+  function select(option?: Suggestion) {
+    if (!option) {
       setOpen(true);
-      if (count)
-        setSelected((current) =>
-          open
-            ? (current + (event.key === "ArrowDown" ? 1 : -1) + count) % count
-            : 0,
-        );
+      input.current?.focus();
+      return;
     }
+    setOpen(false);
+    if (option.provider) onOpenGuide(option.provider.scenarios[0].versionId);
+    else if (option.query) onResearch(option.query);
   }
 
+  function group(label: string, choices: Suggestion[]) {
+    if (!choices.length) return null;
+    return (
+      <CommandGroup heading={label}>
+        {choices.map((option) => (
+          <CommandItem
+            value={option.value}
+            key={option.value}
+            onSelect={() => select(option)}
+            className="fg-search-option"
+          >
+            {option.provider ? (
+              <ProviderMark
+                name={option.provider.name}
+                slug={option.provider.slug}
+              />
+            ) : (
+              <span className="fg-option-radar">
+                <Radar size={17} />
+              </span>
+            )}
+            <span className="fg-option-label">
+              <strong>{option.title}</strong>
+              <small>{option.detail}</small>
+            </span>
+            <CornerDownLeft
+              size={14}
+              className="fg-option-return"
+              aria-hidden="true"
+            />
+          </CommandItem>
+        ))}
+      </CommandGroup>
+    );
+  }
   return (
-    <div className="search-area" ref={wrapper}>
-      <form
-        className="search-box"
-        role="search"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (research.running) return;
-          if (!trimmed && !open) {
-            setOpen(true);
-            input.current?.focus();
-            return;
+    <div ref={root} className={"fg-provider-search fg-search-" + mode}>
+      <Command
+        shouldFilter={false}
+        value={selected}
+        onValueChange={setSelected}
+        loop
+        label="Search providers by name or website"
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && mode === "inline") {
+            setOpen(false);
+            input.current?.blur();
           }
-          select(Math.min(selected, Math.max(count - 1, 0)));
+          if (event.key === "Tab" && mode === "inline") setOpen(false);
         }}
       >
-        <Search
-          className="search-icon"
-          size={22}
-          strokeWidth={1.8}
-          aria-hidden="true"
-        />
-        <input
-          ref={input}
-          id="provider-search"
-          type="text"
-          role="combobox"
-          aria-label="Provider name or website"
-          aria-expanded={show}
-          aria-autocomplete="list"
-          aria-controls="provider-options"
-          aria-activedescendant={
-            show ? "provider-option-" + selected : undefined
-          }
-          autoComplete="off"
-          spellCheck={false}
-          placeholder="App name or website"
-          maxLength={250}
-          value={query}
-          onFocus={() => {
-            if (!research.running) setOpen(true);
-          }}
-          onKeyDown={onKey}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setSelected(0);
-            setOpen(true);
-          }}
-        />
-        <button
-          type="submit"
-          className="primary-button search-submit"
-          disabled={research.running}
-        >
-          <span>Find guide</span>
-          <ArrowRight size={18} aria-hidden="true" />
-        </button>
-      </form>
-      {show && (
-        <div className="search-menu">
-          <ul
-            id="provider-options"
-            role="listbox"
-            aria-label="Provider suggestions"
-          >
-            {matches.map((provider, i) => (
-              <li
-                id={"provider-option-" + i}
-                role="option"
-                aria-selected={selected === i}
-                key={provider.slug}
-                onMouseEnter={() => setSelected(i)}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => select(i)}
-              >
-                <ProviderMark name={provider.name} slug={provider.slug} />
-                <span className="option-body">
-                  <strong>{provider.name}</strong>
-                  <small>{provider.domain}</small>
-                </span>
-                <span className="option-action">Open guide</span>
-                <CornerDownLeft size={14} aria-hidden="true" />
-              </li>
-            ))}
-            {offerGmail && (
-              <li
-                id={"provider-option-" + matches.length}
-                role="option"
-                aria-selected={selected === matches.length}
-                onMouseEnter={() => setSelected(matches.length)}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => select(matches.length)}
-              >
-                <span className="research-icon">
-                  <Telescope size={19} />
-                </span>
-                <span className="option-body">
-                  <strong>Gmail</strong>
-                  <small>Google Workspace · Gmail API</small>
-                </span>
-                <span className="option-action">Research</span>
-                <CornerDownLeft size={14} aria-hidden="true" />
-              </li>
-            )}
-            {offerLookup && (
-              <li
-                id={"provider-option-" + researchIndex}
-                role="option"
-                aria-selected={selected === researchIndex}
-                onMouseEnter={() => setSelected(researchIndex)}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => select(researchIndex)}
-              >
-                <span className="research-icon">
-                  <Telescope size={19} />
-                </span>
-                <span className="option-body">
-                  <strong>Research “{trimmed}”</strong>
-                  <small>Look up official documentation</small>
-                </span>
-                <CornerDownLeft size={14} aria-hidden="true" />
-              </li>
-            )}
-          </ul>
-          {trimmed && (
-            <p className="search-tip">
-              Similar app names? Enter the provider’s website to choose the
-              right one.
-            </p>
+        <div className="fg-command-line">
+          <CommandInput
+            ref={input}
+            aria-label="Search providers by name or website"
+            placeholder="App name or website"
+            value={query}
+            onValueChange={(value) => {
+              setQuery(value);
+              setOpen(true);
+            }}
+            onFocus={() => setOpen(true)}
+            maxLength={250}
+            autoComplete="off"
+            spellCheck={false}
+            autoFocus={mode === "dialog"}
+          />
+          {mode === "inline" && (
+            <Button
+              size="sm"
+              className="fg-find"
+              onClick={() => {
+                if (!trimmed && !open) {
+                  setOpen(true);
+                  input.current?.focus();
+                  return;
+                }
+                select(
+                  options.find((item) => item.value === selected) || options[0],
+                );
+              }}
+            >
+              Find guide
+              <ArrowRight size={15} />
+            </Button>
           )}
         </div>
-      )}
-      <ResearchActivity research={research} />
+        {expanded && (
+          <div className="fg-options-pane">
+            <CommandList>
+              {group("Saved guides", known)}
+              {group("Live research", live)}
+              {!options.length && (
+                <div className="fg-search-help">
+                  Enter an app name or its public website.
+                </div>
+              )}
+            </CommandList>
+            {trimmed && (
+              <p className="fg-search-help">
+                For similar names, enter the provider’s official website.
+              </p>
+            )}
+          </div>
+        )}
+      </Command>
     </div>
   );
 }

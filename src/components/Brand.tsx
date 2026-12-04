@@ -1,21 +1,42 @@
-import Link from "next/link";
+import type { MouseEvent } from "react";
+import { Button } from "./ui/button";
 
-export function Brand() {
+export function navigateInWorkspace(
+  event: MouseEvent<HTMLAnchorElement>,
+  go: () => void,
+) {
+  if (
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  )
+    return;
+  event.preventDefault();
+  go();
+}
+
+export function Brand({ onHome }: { onHome: () => void }) {
   return (
-    <Link href="/" className="brand" aria-label="First Grant home">
-      <svg aria-hidden="true" viewBox="0 0 38 38" fill="none">
-        <rect x="1" y="1" width="36" height="36" rx="9" fill="currentColor" />
-        <g
-          stroke="#f5f3e9"
-          strokeWidth="2.1"
-          strokeLinecap="round"
-          strokeLinejoin="round"
+    <Button asChild variant="ghost" className="fg-brand">
+      <a
+        href="/"
+        aria-label="First Grant workspace home"
+        onClick={(event) => navigateInWorkspace(event, onHome)}
+      >
+        <svg
+          viewBox="0 0 36 36"
+          className="fg-brand-mark"
+          aria-hidden="true"
+          fill="none"
         >
-          <path d="M9 10.5c3.7 0 7.1 1.4 10 4.6 2.9-3.2 6.3-4.6 10-4.6v13.9c-3.6 0-7 1.4-10 4.5-3-3.1-6.4-4.5-10-4.5z" />
-          <path d="M19 15.1v13M12.5 15.8c1.2.4 2.2.9 3.2 1.7m-3.2 2.3c1.2.4 2.2.9 3.2 1.7m6.6-4c1-.8 2-1.3 3.2-1.7" />
-        </g>
-      </svg>
-      <span>First Grant</span>
-    </Link>
+          <rect x="1" y="1" width="34" height="34" rx="9" fill="#64e5ce" />
+          <path d="M8 25 16.5 10h11L24 16h-7l-1.7 3h6L18 25z" fill="#0a362e" />
+        </svg>
+        <span>First Grant</span>
+      </a>
+    </Button>
   );
 }

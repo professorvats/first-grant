@@ -1,12 +1,25 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { Check, CircleAlert, LoaderCircle, RotateCcw, X } from "lucide-react";
+import { Button } from "./ui/button";
+import { Card, CardContent } from "./ui/card";
+import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "./ui/collapsible";
+import {
+  Check,
+  ChevronDown,
+  CircleAlert,
+  LoaderCircle,
+  RotateCcw,
+  X,
+} from "lucide-react";
 import type { ResearchEvent } from "@/lib/types";
 
-export function useGuideResearch() {
-  const router = useRouter();
+export function useGuideResearch(onSaved: (id: string) => void) {
   const active = useRef<AbortController | null>(null);
   const [term, setTerm] = useState("");
   const [running, setRunning] = useState(false);
@@ -75,7 +88,8 @@ export function useGuideResearch() {
         }
         if (event.type === "complete" && event.versionId) {
           saved = true;
-          router.push("/g/" + encodeURIComponent(event.versionId));
+          setTerm("");
+          onSaved(event.versionId);
         }
       }
       while (!saved) {
@@ -126,59 +140,63 @@ export function ResearchActivity({
   research: ReturnType<typeof useGuideResearch>;
 }) {
   if (!research.term) return null;
-  return (
-    <section className="research-activity" aria-label="Research progress">
-      <div className="research-title">
-        {research.error ? (
-          <CircleAlert size={19} aria-hidden="true" />
-        ) : (
-          <LoaderCircle className="spin" size={19} aria-hidden="true" />
-        )}
-        <strong>
-          {research.error
-            ? "Research needs attention"
-            : "Researching " + research.term}
-        </strong>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={
-            research.running ? "Cancel research" : "Dismiss research status"
-          }
-          onClick={research.dismiss}
-        >
-          <X size={16} />
-        </button>
-      </div>
-      <div
-        role="log"
-        aria-live="polite"
-        aria-relevant="additions"
-        className="research-log"
-      >
-        {research.events.length === 0 && !research.error && (
-          <p>Starting the research request…</p>
-        )}
-        {research.events.map((event, index) => (
-          <p key={index}>
-            <Check size={14} aria-hidden="true" />
-            {event}
-          </p>
-        ))}
-      </div>
-      {research.error && (
-        <div className="research-error" role="alert">
+  if (research.error)
+    return (
+      <Alert className="fg-research-error" role="alert">
+        <CircleAlert />
+        <AlertTitle>Research needs attention</AlertTitle>
+        <AlertDescription>
           <p>{research.error}</p>
-          <button
-            type="button"
-            className="outline-button small"
-            onClick={research.retry}
+          <div className="fg-research-controls">
+            <Button size="sm" variant="outline" onClick={research.retry}>
+              <RotateCcw />
+              Try again
+            </Button>
+            <Button variant="ghost" size="sm" onClick={research.dismiss}>
+              Dismiss
+            </Button>
+          </div>
+        </AlertDescription>
+      </Alert>
+    );
+  return (
+    <Card className="fg-research-run">
+      <CardContent>
+        <div className="fg-research-head">
+          <LoaderCircle className="fg-spin" />
+          <strong>Researching {research.term}</strong>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={research.dismiss}
+            aria-label="Cancel research"
           >
-            <RotateCcw size={14} />
-            Try again
-          </button>
+            <X />
+          </Button>
         </div>
-      )}
-    </section>
+        <p role="status" aria-live="polite">
+          {research.events.at(-1) || "Starting the research request…"}
+        </p>
+        {research.events.length > 1 && (
+          <Collapsible>
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" size="sm" className="fg-research-history">
+                Research activity <ChevronDown />
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <ul className="fg-event-list">
+                {research.events.map((event, index) => (
+                  <li key={index}>
+                    <Check size={13} />
+                    {event}
+                  </li>
+                ))}
+              </ul>
+            </CollapsibleContent>
+          </Collapsible>
+        )}
+      </CardContent>
+    </Card>
   );
 }

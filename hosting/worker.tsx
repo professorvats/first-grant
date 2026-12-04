@@ -1,6 +1,8 @@
 import { renderToString } from "react-dom/server.edge";
 import { Page, type PageData } from "./page";
 import { getGuide, listProviders } from "./store";
+import { validGuideId, workspaceHref, workspaceLocation } from "../src/lib/workspace-location";
+import { GET as readGuide } from "../src/app/api/guides/[versionId]/route";
 import { GET as list } from "../src/app/api/providers/route";
 import { POST as research } from "../src/app/api/research/route";
 import { assets, jsPath, cssPath } from "site:assets";
@@ -15,34 +17,30 @@ function asset(path: string): Response | null {
   } });
 }
 
-async function pageData(path: string): Promise<PageData> {
-  if (path === "/") return { page: "home", providers: await listProviders() };
-  const match = /^\/g\/([\w-]{1,128})\/?$/.exec(path);
-  if (match) {
-    const guide = await getGuide(match[1]);
-    if (guide) {
-      const variants = (await listProviders(guide.slug)).find(provider => provider.slug === guide.slug);
-      return { page: "guide", guide, scenarios: variants?.scenarios ?? [] };
-    }
-  }
-  return { page: "missing" };
-}
-
 async function serve(request: Request) {
-  const { pathname } = new URL(request.url);
+  const url = new URL(request.url);
+  const { pathname } = url;
   if (request.method === "POST" && pathname === "/api/research") return research(request);
   if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
   if (pathname === "/api/providers") return list(request);
+  const api = /^\/api\/guides\/([a-zA-Z0-9-]{1,100})\/?$/.exec(pathname);
+  if (api) return readGuide(request, { params: Promise.resolve({ versionId: api[1] }) });
   if (pathname.startsWith("/api/")) return Response.json({ error: "Unknown endpoint" }, { status: 404 });
   const file = asset(pathname);
   if (file) return file;
-  const data = await pageData(pathname);
-  const title = data.page === "guide" ? data.guide.provider + " OAuth guide · First Grant" : "First Grant — OAuth setup guides";
+  const legacy = /^\/g\/([a-zA-Z0-9-]{1,100})\/?$/.exec(pathname);
+  if (legacy) return Response.redirect(new URL(workspaceHref("guide", legacy[1]), url).href, 308);
+  const notFound = pathname !== "/";
+  if (notFound && !request.headers.get("accept")?.includes("text/html")) return new Response("Not found", { status: 404 });
+  const { view, guideId } = notFound ? { view: "guide" as const, guideId: "missing" } : workspaceLocation(url.searchParams);
+  const [providers, guide] = await Promise.all([listProviders(), guideId && validGuideId(guideId) ? getGuide(guideId) : null]);
+  const data: PageData = { view, guideId: guideId ?? undefined, providers, guide };
+  const title = guide ? guide.provider + " OAuth guide · First Grant" : view === "process" ? "OAuth process · First Grant" : "First Grant · OAuth setup workspace";
   const escapedTitle = title.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const bootstrap = JSON.stringify(data).replace(/</g, "\\u003c");
   const markup = renderToString(<Page data={data} />);
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapedTitle}</title><meta name="description" content="Find an evidence-backed OAuth setup checklist, approval timelines, and the next step for your integration."><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="${cssPath}"></head><body><div id="app">${markup}</div><script type="application/json" id="initial-page">${bootstrap}</script><script type="module" src="${jsPath}"></script></body></html>`;
-  return new Response(request.method === "HEAD" ? null : html, { status: data.page === "missing" ? 404 : 200, headers: {
+  const html = `<!doctype html><html lang="en" class="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapedTitle}</title><meta name="description" content="Find an evidence-backed OAuth setup checklist, approval timelines, and the next step for your integration."><link rel="icon" href="/icon.svg"><link rel="stylesheet" href="${cssPath}"></head><body><div id="app">${markup}</div><script type="application/json" id="initial-page">${bootstrap}</script><script type="module" src="${jsPath}"></script></body></html>`;
+  return new Response(request.method === "HEAD" ? null : html, { status: notFound ? 404 : 200, headers: {
     "Content-Type": "text/html;charset=utf-8", "Cache-Control": "no-cache", "Referrer-Policy": "strict-origin-when-cross-origin",
   } });
 }

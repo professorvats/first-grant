@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
-import { PageChrome } from "@/components/PageChrome";
 import "./globals.css";
 
 const sans = localFont({
@@ -39,9 +38,9 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={sans.variable + " " + serif.variable}>
+    <html lang="en" className={"dark " + sans.variable + " " + serif.variable}>
       <body>
-        <PageChrome>{children}</PageChrome>
+        {children}
       </body>
     </html>
   );

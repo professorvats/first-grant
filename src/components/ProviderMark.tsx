@@ -1,6 +1,6 @@
 export function ProviderMark({ slug, name }: { slug: string; name: string }) {
   const key = slug.toLowerCase();
-  if (key.includes("drive"))
+  if (key === "google-drive" || name.toLowerCase() === "google drive")
     return (
       <span className="provider-mark mark-drive" aria-hidden="true">
         <svg viewBox="0 0 40 38" fill="none">
@@ -16,7 +16,7 @@ export function ProviderMark({ slug, name }: { slug: string; name: string }) {
         </svg>
       </span>
     );
-  if (key.includes("notion"))
+  if (key === "notion" || name.toLowerCase() === "notion")
     return (
       <span className="provider-mark mark-notion" aria-hidden="true">
         <svg viewBox="0 0 40 40" fill="none">
@@ -39,7 +39,7 @@ export function ProviderMark({ slug, name }: { slug: string; name: string }) {
         </svg>
       </span>
     );
-  if (key.includes("linear"))
+  if (key === "linear" || name.toLowerCase() === "linear")
     return (
       <span className="provider-mark mark-linear" aria-hidden="true">
         <svg viewBox="0 0 40 40" fill="none">
@@ -47,6 +47,16 @@ export function ProviderMark({ slug, name }: { slug: string; name: string }) {
           <g stroke="#f2f0fe" strokeWidth="2.1">
             <path d="m3 17 20 20m-15-27 25 25M3 25l12 12" />
           </g>
+        </svg>
+      </span>
+    );
+  if (name.toLowerCase() === "asana")
+    return (
+      <span className="provider-mark mark-asana" aria-hidden="true">
+        <svg viewBox="0 0 40 40" fill="#f46a75">
+          <circle cx="20" cy="11" r="6.8" />
+          <circle cx="11.6" cy="25.5" r="6.8" />
+          <circle cx="28.4" cy="25.5" r="6.8" />
         </svg>
       </span>
     );

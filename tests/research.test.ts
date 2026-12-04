@@ -56,6 +56,17 @@ const identity = {
   entry: new URL("https://parchment.com/"),
 };
 
+test("a provider's numeric pilot limit shapes the release task even when its review wait is unknown", () => {
+  const page = parseDoc("https://docs.parchment.com/oauth", [
+    "# OAuth", "Applications use OAuth to access data on behalf of a user.",
+    "Register your application in the developer console.",
+    "## Data access", "API applications are limited to 10 users before requiring approval from the provider.",
+  ].join("\n\n"), "text/markdown");
+  const guide = deriveGuide(identity, "", collectEvidence([page], checkedAt), checkedAt);
+  assert.match(guide.steps.find(s => s.id === "review")!.action, /10 users before requiring approval/);
+  assert.equal(guide.wait.kind, "unknown");
+});
+
 function sampleGuide() {
   const doc = parseDoc(
     "https://docs.parchment.com/oauth",

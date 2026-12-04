@@ -1,6 +1,6 @@
 import type { Finding, Guide, Step } from "../types";
 import type { Identity } from "./discovery";
-import type { Fact } from "./evidence";
+import { userLimitBeforeApproval, type Fact } from "./evidence";
 
 function domainSlug(domain: string): string {
   // Keep slugs readable and distinguish domains whose punctuation normalizes identically.
@@ -121,11 +121,13 @@ export function deriveGuide(
     blocker:
       "Check the granted scopes and the account used for the test. Keep token values out of logs.",
   });
+  const release = byKind.get("review");
+  const userCap = release?.excerpt.split(/(?<=[.!?])\s+/).find(s => userLimitBeforeApproval.test(s));
   add("review", {
-    title: "Check the distribution requirements",
+    title: userCap ? "Get approval before exceeding the user limit" : "Check the distribution requirements",
     phase: "Customer launch",
     owner: "Developer",
-    action:
+    action: userCap ? userCap + " Keep the pilot within that limit while the app owner requests approval to expand." :
       "Compare your intended customer distribution with the conditions in the cited review guidance. Record which conditions apply.",
     doneWhen:
       "You know whether your release requires a submission and who must submit it.",
@@ -166,6 +168,7 @@ export function deriveGuide(
   if (
     confirmed &&
     reviewFact &&
+    !userCap &&
     !(
       /public(?:ly)?|external|direct distribution|other (?:organizations|workspaces|users)/i.test(
         reviewFact.excerpt,

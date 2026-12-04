@@ -105,6 +105,7 @@ const rules: Rule[] = [
 const differentFlow = /device (?:authorization|code|grant|flow|login)|QR[- ]code|native (?:app|client)|(?:mobile|desktop) (?:app|client)|client.credentials (?:grant|flow)|implicit (?:grant|flow)|custom URL schemes|loopback address|out.of.band authentication|game launch/i;
 
 export type Fact = Source & { kind: string };
+export const userLimitBeforeApproval = /(?:limited to|up to)\s+\d[\d,]*\s+(?:(?:test|external|active)\s+)?users?\s+before\s+(?:requiring|.*?needs?|.*?must (?:get|obtain))\s+approval/i;
 function pieces(block: string) {
   if (block.length <= 320) return [block];
   return block
@@ -161,7 +162,9 @@ export function collectEvidence(pages: Doc[], checkedAt: string): Fact[] {
             /\bPOST\s+(?:https:\/\/[\w.-]+)?\/[\w./-]*\/(?:apps|clients|applications|register)\b/i.test(text) &&
             /register|creat|client.id/i.test(text);
           const authorizeUser = rule.kind === "consent" && /GET\s+\/[\w./-]*authorize\b/i.test(text) && /user|browser/i.test(text);
-          if ((!rule.content.test(text) && !identityRead && !approval && !recommended && !tokenPost && !createClient && !authorizeUser) || differentFlow.test(text)) continue;
+          const userCap = rule.kind === "review" && userLimitBeforeApproval.test(text);
+          if ((!rule.content.test(text) && !identityRead && !approval && !recommended && !tokenPost && !createClient && !authorizeUser && !userCap) || differentFlow.test(text)) continue;
+          if (rule.kind === "consent" && /on supported mobile devices|universal link/i.test(section + " " + text)) continue;
           if (/https?:\/\/[\w-]+(?:\/|\s|$)/i.test(text)) continue;
           if (
             rule.kind === "test" &&
@@ -217,6 +220,8 @@ export function collectEvidence(pages: Doc[], checkedAt: string): Fact[] {
           )
             continue;
           let score = /oauth|authoriz/.test(pageContext.toLowerCase()) ? 3 : 0;
+          if (userCap) score += 22;
+          if (approval && /redirect/i.test(text)) score += 8;
           if (identityRead) score += 18;
           if (createClient || authorizeUser || tokenPost) score += 22;
           if (manuals.has(page.url)) score += 6;

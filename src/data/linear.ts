@@ -43,7 +43,7 @@ function linearGuide(isPublic: boolean): Guide {
     id: "workspace-launch", phase: "Customer launch", owner: "Developer", title: "Roll out to your own workspace",
     action: "Keep distribution private and let another intended user in this workspace connect. Exercise token renewal using the returned expiry and refresh token.",
     doneWhen: "A second internal user can connect and keep using the integration after the first access token is renewed.",
-    blocker: "Private distribution limits installation to your current workspace. If customers need to install it externally, open the public-workspaces scenario.",
+    blocker: "Private distribution limits installation to your current workspace. If customers need to install it externally, open the customer-workspace setup option.",
     evidence: documented("Private distribution is workspace-specific. Linear documents token renewal for authorization-code grants.", "manifest", "oauth"),
   });
   return libraryGuide({

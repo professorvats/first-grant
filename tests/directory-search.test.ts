@@ -71,8 +71,11 @@ test("selecting a saved directory entry opens the exact version without starting
   const lookup = (body: object) => POST(new Request("https://example.com/api/research", {
     method: "POST", body: JSON.stringify(body),
   }));
-  const scenario = catalog([]).find(row => row.slug === "google-drive")!.scenarios[1];
-  const actual = await lookup({ toolkitSlug: "googledrive", scenario: scenario.id });
+  const scenario = catalog([]).find(row => row.slug === "notion")!.scenarios[1];
+  const actual = await lookup({ toolkitSlug: "notion", scenario: scenario.id });
   assert.deepEqual(await actual.json(), { type: "complete", message: "Opened the saved guide.", versionId: scenario.versionId });
+  const drive = await lookup({ toolkitSlug: "googledrive" });
+  assert.equal((await drive.json()).versionId, "drive-picked-v1");
+  assert.equal((await lookup({ toolkitSlug: "googledrive", scenario: "whole-drive" })).status, 400);
   assert.equal((await lookup({ toolkitSlug: "googledrive", scenario: "fictional" })).status, 400);
 });

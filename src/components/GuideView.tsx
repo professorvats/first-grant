@@ -51,6 +51,7 @@ type GuideProps = {
   guide: Guide;
   scenarios: ProviderResult["scenarios"];
   onOpenGuide: (id: string) => void;
+  takeRequestedRun?: (id: string) => boolean;
   onResearch?: (query: string, scenarioId?: string) => void;
 };
 const labels: Record<Finding["kind"], string> = {
@@ -235,6 +236,7 @@ function GuideDetails({
   scenarios,
   onOpenGuide,
   onResearch,
+  takeRequestedRun,
 }: GuideProps) {
   const [tab, setTab] = useState("tasks");
   const [expandedFact, setExpandedFact] = useState("");
@@ -247,14 +249,20 @@ function GuideDetails({
   const configTab = useRef<HTMLButtonElement>(null);
   const boardAgent = useBoardAgent(guide);
   const connection = useConnectionWatch(guide, boardAgent.armed);
-  const agent = {
-    ...boardAgent,
-    run: () => {
-      const check = boardAgent.run();
-      connection.buffer?.run();
-      return check;
-    },
-  };
+  function runAgent() {
+    const check = boardAgent.run();
+    connection.buffer?.run();
+    return check;
+  }
+  const runRequested = useRef(runAgent);
+  useEffect(() => { runRequested.current = runAgent; });
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (takeRequestedRun?.(guide.versionId)) void runRequested.current();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [takeRequestedRun, guide.versionId]);
+  const agent = { ...boardAgent, run: runAgent };
   const { statuses, setStatus } = useTaskProgress(guide, undefined, connection.verified ? connection.stepId : undefined);
   const portal = useRef<{stepId: string; left: boolean} | null>(null);
   function startPortal(stepId: string) {
@@ -301,16 +309,9 @@ function GuideDetails({
     : (connectionTask && connection.verified) || (guide.origin === "research" && step?.verifiedByResearch === true);
   const distribution = guide.origin === "library" && guide.slug === "linear" && linearSeedDistribution(guide.versionId);
   const hasManifest = distribution && distribution === guide.scenarioId;
-  const variants = scenarios.some((item) => item.versionId === guide.versionId)
-    ? scenarios
-    : [
-        {
-          id: guide.scenarioId,
-          label: guide.scenario,
-          versionId: guide.versionId,
-        },
-        ...scenarios,
-      ];
+  const currentOption = scenarios.some(item => item.versionId === guide.versionId);
+  const variants = currentOption ? scenarios : [];
+  const latestOption = !currentOption && scenarios.find(item => item.id === guide.scenarioId);
   const facts = planningFacts(guide);
 
   function changeTab(value: string) {
@@ -358,11 +359,11 @@ function GuideDetails({
       <div className={styles.scenario}>
         {variants.length > 1 ? (
           <>
-            <span>Scenario</span>
+            <span>Setup option</span>
             <Select value={guide.versionId} onValueChange={onOpenGuide}>
               <SelectTrigger
                 className={styles.scenarioSelect}
-                aria-label="Your scenario"
+                aria-label="Setup option"
               >
                 <SelectValue>{guide.scenario}</SelectValue>
               </SelectTrigger>
@@ -376,7 +377,10 @@ function GuideDetails({
             </Select>
           </>
         ) : (
-          <span>{guide.scenario}</span>
+          <><span>{guide.scenario}</span>
+            {!currentOption && scenarios[0] && <Button size="sm" variant="link"
+              onClick={() => onOpenGuide((latestOption || scenarios[0]).versionId)}>Open current guide</Button>}
+          </>
         )}
       </div>
       <div className={styles.glance} aria-label="Setup and approval overview">

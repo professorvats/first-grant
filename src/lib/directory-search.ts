@@ -16,6 +16,7 @@ function normalize(value: string) {
 
 const entries = snapshot.entries as DirectoryResearchTarget[];
 export const directoryProviderCount = entries.length;
+export const directoryTotals = { total: entries.length, managed: entries.filter(entry => entry.mode === "managed").length, custom: entries.filter(entry => entry.mode === "custom").length };
 const bySlug = new Map(entries.map(entry => [entry.slug, entry]));
 const suggestions = ["googledrive", "notion", "linear", "github", "dropbox", "spotify", "gmail", "slack"];
 const aliases: Record<string, string[]> = { gmail: ["google mail", "google gmail"] };

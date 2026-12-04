@@ -6,6 +6,7 @@ import {
   handoffFor,
   parseAgentRun,
   readAgentRun,
+  reviewSavedEvidence,
   saveAgentRun,
   subscribeAgentRun,
 } from "../src/lib/board-agent";
@@ -115,4 +116,18 @@ test("stored observations stay scoped to a guide, reject invalid links and survi
   } finally {
     Reflect.deleteProperty(globalThis, "window");
   }
+});
+
+test("an evidence-only handoff counts cited tasks and preserves unresolved questions", () => {
+  const guide = getSeedGuide("notion-direct-v1")!;
+  const sample = { ...guide, sources: [guide.sources[0]], unknowns: ["Who approves the install?"],
+    steps: [
+      { ...guide.steps[0], evidence: { kind: "documented" as const, sourceIds: [guide.sources[0].id], text: "Documented" } },
+      { ...guide.steps[0], evidence: { kind: "estimate" as const, sourceIds: [guide.sources[0].id], text: "Estimate" } },
+    ] };
+  const result = reviewSavedEvidence(sample);
+  assert.equal(result.status, "blocked");
+  assert.match(result.message, /1 of 2 tasks cite supporting evidence/);
+  assert.match(result.message, /Who approves the install/);
+  assert.ok(Date.parse(result.checkedAt));
 });

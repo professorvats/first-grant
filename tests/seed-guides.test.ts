@@ -5,7 +5,7 @@ import { catalog, matchSavedGuide } from "../src/lib/catalog";
 
 test("every starter scenario has its own stable guide and valid evidence references", () => {
   assert.equal(new Set(seedGuides.map((guide) => guide.slug)).size, 3);
-  assert.equal(new Set(seedGuides.map((guide) => guide.versionId)).size, 6);
+  assert.equal(new Set(seedGuides.map((guide) => guide.versionId)).size, 5);
   for (const guide of seedGuides) {
     const ids = new Set(guide.sources.map((source) => source.id));
     assert.equal(ids.size, guide.sources.length);
@@ -27,7 +27,7 @@ test("every starter scenario has its own stable guide and valid evidence referen
 
 test("branches attach the right waits to the right milestones", () => {
   const byId = Object.fromEntries(seedGuides.map((guide) => [guide.versionId, guide]));
-  assert.match(byId["drive-whole-v2"].wait.text, /6 weeks/);
+  assert.match(getSeedGuide("drive-whole-v2")!.wait.text, /6 weeks/);
   assert.doesNotMatch(byId["drive-picked-v1"].wait.text, /6 weeks/);
   assert.match(byId["notion-marketplace-v2"].wait.text, /hear back/);
   assert.equal(byId["notion-direct-v1"].steps.some((step) => step.phase === "Marketplace listing"), false);
@@ -68,7 +68,12 @@ test("Notion's first decision and the developer's response are separate tasks", 
 
 test("existing share links retain the original contents and the catalog selects the corrected versions", () => {
   const providers = catalog([]);
-  assert.equal(matchSavedGuide(providers, "Google Drive", "whole-drive"), "drive-whole-v2");
+  assert.equal(matchSavedGuide(providers, "Google Drive"), "drive-picked-v1");
+  assert.equal(matchSavedGuide(providers, "Google Drive", "whole-drive"), undefined);
+  assert.deepEqual(
+    providers.find((provider) => provider.slug === "google-drive")?.scenarios.map((scenario) => scenario.id),
+    ["picked-files"],
+  );
   assert.equal(matchSavedGuide(providers, "Notion", "marketplace"), "notion-marketplace-v2");
   assert.equal(getSeedGuide("drive-whole-v1")!.steps[0].id, "choose-scope");
   assert.equal(getSeedGuide("notion-marketplace-v1")!.steps.at(-1)?.doneWhen, "Notion approves the listing and it appears in the Marketplace.");

@@ -32,8 +32,8 @@ export function Brand({ onHome }: { onHome: () => void }) {
           aria-hidden="true"
           fill="none"
         >
-          <rect x="1" y="1" width="34" height="34" rx="9" fill="#64e5ce" />
-          <path d="M8 25 16.5 10h11L24 16h-7l-1.7 3h6L18 25z" fill="#0a362e" />
+          <rect x="1" y="1" width="34" height="34" rx="9" fill="#c8c8c8" />
+          <path d="M8 25 16.5 10h11L24 16h-7l-1.7 3h6L18 25z" fill="#2c2c2c" />
         </svg>
         <span>First Grant</span>
       </a>

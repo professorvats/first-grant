@@ -83,7 +83,7 @@
   stroke-width: 1.8;
 }
 .column[data-task-status="in-progress"] .statusIcon {
-  color: #e0c58d;
+  color: #c7c7c7;
 }
 .column[data-task-status="done"] .statusIcon {
   color: var(--primary);

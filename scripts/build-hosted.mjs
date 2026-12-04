@@ -43,6 +43,8 @@ for (const file of client.outputFiles) {
 if (!jsPath || !cssPath) throw new Error("Client JS or CSS bundle missing");
 assets["/icon.svg"] = { type: types[".svg"], binary: false, data: await readFile(resolve(root, "src/app/icon.svg"), "utf8") };
 
+assets["/first-grant-agent.tar.gz"] = { type: "application/gzip", binary: true, data: (await readFile(resolve(root, "public/first-grant-agent.tar.gz"))).toString("base64") };
+
 await rm(dist, { recursive: true, force: true });
 await mkdir(resolve(dist, "server"), { recursive: true });
 await mkdir(resolve(dist, ".openai"), { recursive: true });

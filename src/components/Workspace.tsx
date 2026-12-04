@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   AlertCircle,
   ArrowUpRight,
@@ -50,6 +50,7 @@ import { ProviderMark } from "./ProviderMark";
 import { ProviderSearch } from "./ProviderSearch";
 import { ResearchActivity, useGuideResearch } from "./ResearchActivity";
 import "./workspace.css";
+import "./dashboard.css";
 
 type View = "library" | "guide" | "process";
 interface WorkspaceProps {
@@ -104,7 +105,7 @@ function WorkspaceSidebar({
                 <SidebarMenuButton
                   asChild
                   isActive={view === "library"}
-                  tooltip="Guide library"
+                  tooltip="Dashboard"
                 >
                   <a
                     href="/"
@@ -114,7 +115,7 @@ function WorkspaceSidebar({
                     }
                   >
                     <Grid2X2 />
-                    <span>Guide library</span>
+                    <span>Dashboard</span>
                   </a>
                 </SidebarMenuButton>
               </SidebarMenuItem>
@@ -231,6 +232,12 @@ export function Workspace({
   const nav = useWorkspaceGuide(initialGuide, initialGuideId, initialView);
   const [providers, setProviders] = useState(initialProviders);
   const [searchOpen, setSearchOpen] = useState(false);
+  const requestedRun = useRef<string | null>(null);
+  const takeRequestedRun = useCallback((id: string) => {
+    if (requestedRun.current !== id) return false;
+    requestedRun.current = null;
+    return true;
+  }, []);
   const [mac, setMac] = useState(false);
   const reloadProviders = useCallback(async () => {
     try {
@@ -274,16 +281,19 @@ export function Workspace({
     window.scrollTo({ top: 0, behavior: "instant" });
     void research.run(query, scenario, toolkitSlug, refresh);
   }
-  function openGuide(id: string) {
+  function openGuide(id: string, startAgent = false) {
+    requestedRun.current = startAgent ? id : null;
     setSearchOpen(false);
     research.dismiss();
     nav.openGuide(id);
   }
   function openLibrary() {
+    requestedRun.current = null;
     research.dismiss();
     nav.openLibrary();
   }
   function openProcess() {
+    requestedRun.current = null;
     research.dismiss();
     nav.openProcess();
   }
@@ -292,7 +302,7 @@ export function Workspace({
       ? nav.guide?.provider || "Guide"
       : nav.view === "process"
         ? "OAuth process"
-        : "Guide library";
+        : "Dashboard";
   const variants =
     providers.find((provider) => provider.slug === nav.guide?.slug)
       ?.scenarios || [];
@@ -345,6 +355,7 @@ export function Workspace({
           <ResearchActivity research={research} />
           {nav.view === "library" && (
             <HomeContent
+              onRunAgent={id => openGuide(id, true)}
               providers={providers}
               onOpenGuide={openGuide}
               onResearch={run}
@@ -364,6 +375,7 @@ export function Workspace({
               </div>
             ) : nav.guide ? (
               <GuideView
+                takeRequestedRun={takeRequestedRun}
                 key={nav.guide.versionId}
                 guide={nav.guide}
                 scenarios={variants}

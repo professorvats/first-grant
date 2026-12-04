@@ -1,11 +1,11 @@
 .process,
 .registrationCard {
-  --fg: #ecf2f1;
-  --copy: #b0bec3;
-  --muted: #95a5ac;
-  --line: #29343d;
-  --panel: #131920;
-  --accent: #67e5cf;
+  --fg: #f1f1f1;
+  --copy: #bbbbbb;
+  --muted: #a2a2a2;
+  --line: #323232;
+  --panel: #181818;
+  --accent: #c9c9c9;
   color: var(--fg);
   min-width: 0;
 }
@@ -51,7 +51,7 @@
 .tabList {
   width: fit-content;
   max-width: 100%;
-  background: #171e25 !important;
+  background: #1d1d1d !important;
   padding: 4px;
   border-radius: 9px;
   border: 1px solid var(--line);
@@ -70,8 +70,8 @@
 }
 .tabList button[data-state="active"] {
   color: var(--fg) !important;
-  background: #29363f !important;
-  border-color: #35464f;
+  background: #343434 !important;
+  border-color: #434343;
   box-shadow: none;
 }
 .tabList button:focus-visible,
@@ -196,11 +196,11 @@
   font-size: 12px;
   text-decoration: underline;
   text-underline-offset: 3px;
-  text-decoration-color: #426f68;
+  text-decoration-color: #656565;
   font-weight: 520;
 }
 .sourceLink:hover {
-  color: #9af4e5 !important;
+  color: #e0e0e0 !important;
   text-decoration-color: currentColor;
 }
 .details {
@@ -258,7 +258,7 @@
     SFMono-Regular,
     Menlo,
     monospace;
-  color: #c6d8da;
+  color: #d4d4d4;
 }
 .steps,
 .lifeRows {
@@ -281,7 +281,7 @@
   border-top: 1px solid var(--line);
 }
 .number {
-  border: 1px solid #3b5555;
+  border: 1px solid #4f4f4f;
   border-radius: 7px;
   display: grid;
   place-items: center;
@@ -315,17 +315,17 @@
     520 11px/1.2 ui-monospace,
     SFMono-Regular,
     monospace;
-  border: 1px solid #34534d !important;
+  border: 1px solid #4c4c4c !important;
   border-radius: 4px;
-  background: #132723 !important;
-  color: #8bdfce !important;
+  background: #222222 !important;
+  color: #cccccc !important;
   padding: 3px 7px !important;
 }
 .unknownBadge,
 .status {
-  background: #1c262e !important;
-  color: #bfcbd0 !important;
-  border-color: #374650 !important;
+  background: #242424 !important;
+  color: #c9c9c9 !important;
+  border-color: #444444 !important;
 }
 .compactContent {
   padding: 0 15px !important;

@@ -4,6 +4,12 @@ First Grant helps an agent builder answer two questions before promising a launc
 
 [Working experience](https://first-grant-oauth-guides.sandycider8.chatgpt.site) · [Source repository](https://github.com/professorvats/first-grant)
 
+## Connect an AI agent
+
+Use **Connect an agent** on the dashboard or any guide to download the local connector. Extract it, install its dependencies with `npm ci`, then run `node scripts/cli.mjs config /absolute/path/to/your-project` inside the extracted folder. Add the printed server entry to a local stdio MCP client, or give a shell-based agent the included `SKILL.md`. Requires Node.js 22.16 or newer.
+
+The connector saves private questions and answers in the project's `.first-grant/agent-memory/` directory. Browser check results stay in the browser. **Download handoff** exports a guide's current tasks, owners, check outcome and sources as Markdown for another agent.
+
 ## Try the demo
 
 **Fresh-input checks, December 5, 2026.** Todoist and Mastodon were absent from the 12 saved guides before testing. Both shared links reopened in separate browser tabs.
@@ -13,7 +19,7 @@ First Grant helps an agent builder answer two questions before promising a launc
 
 Stack Exchange previously yielded a single callback task. Following its link to the current Stack Apps manual produced a guide covering registration, the application API key, PKCE, consent, the token exchange and a first read at /me. [Original guide](https://first-grant-oauth-guides.sandycider8.chatgpt.site/?guide=19026042-bf4b-4900-9a02-d26748b3d3d4) · [Corrected guide](https://first-grant-oauth-guides.sandycider8.chatgpt.site/?guide=5d406587-735d-4228-80d5-ce2683fcbe15)
 
-1. Open **Google Drive** and switch between reading files the user picks and reading the whole Drive. The first task, eligible use cases, and review estimate change with the requested permission.
+1. From the dashboard, run the **Google Drive** check for files a user selects. The agent checks the permission against Google’s live Drive discovery document. Earlier whole-Drive links still open their original guide.
 2. Open **Linear**, select **Run agent**, then **Open configuration**. Try the reserved name `Acme Linear Assistant`, enter your homepage and callback, then correct the name. The agent validates each changed draft and moves **Prepare and validate the app manifest** to Done when it passes. **Review in Linear** opens the prefilled registration. On return, the board asks you to confirm the part only the signed-in app owner can see.
 3. Open the [Buffer board](https://first-grant-oauth-guides.sandycider8.chatgpt.site/?guide=9b6704da-abf6-4b1e-b6e6-573528f4c8c8) and click **Run agent**. With a configured demo project, the next action is **Sign in to Buffer**. Otherwise enter your Composio project key and First Grant looks up your enabled Buffer OAuth configuration. It generates a test-user ID, starts the connection and tracks the account ID Composio returns. Complete consent in the new tab. The board moves **Connect one test account** to Done after Composio confirms the matching account is active.
 4. For a fresh lookup, pick a provider absent from **Saved guides**. Enter its name or paste its official OAuth documentation URL and choose **Research**. Open a cited passage and use **Share**. A recipient opens the exact guide version with their own progress.
@@ -56,7 +62,7 @@ flowchart LR
   Done --> Next
 ```
 
-Six curated scenarios across Google Drive, Notion and Linear demonstrate different launch paths. The searchable December 4, 2026 snapshot contains **687 OAuth toolkits**. Of these, 139 list a managed method. Refresh it with `node scripts/sync-oauth-directory.mjs`. The public demo uses key-free document retrieval and extraction. Optional model-assisted drafting and independent review use the same source passages. [Composio toolkit feed](https://docs.composio.dev/data/toolkits.json)
+Five curated setup options across Google Drive, Notion and Linear demonstrate different launch paths. The searchable December 4, 2026 snapshot contains **687 OAuth toolkits**. Of these, 139 list a managed method. Refresh it with `node scripts/sync-oauth-directory.mjs`. The public demo uses key-free document retrieval and extraction. Optional model-assisted drafting and independent review use the same source passages. [Composio toolkit feed](https://docs.composio.dev/data/toolkits.json)
 
 ## What we checked
 

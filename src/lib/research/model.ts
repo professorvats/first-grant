@@ -199,14 +199,14 @@ export async function refineGuide(
       );
     const wait = unsupported.has("wait")
       ? {
-          text: "Review timing for this scenario is unconfirmed.",
+          text: "Review timing for this setup option is unconfirmed.",
           kind: "unknown" as const,
           sourceIds: [],
         }
       : guide.wait;
     if (unsupported.has("wait"))
       unknowns.push(
-        "The documented timeline could not be verified for this scenario. Ask developer support for its current estimate.",
+        "The documented timeline could not be verified for this setup option. Ask developer support for its current estimate.",
       );
     return {
       ...guide,

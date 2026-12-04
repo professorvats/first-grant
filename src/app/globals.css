@@ -40,31 +40,31 @@
 
 :root, .dark {
   color-scheme: dark;
-  --background: #0d1117;
-  --foreground: #ecf2f1;
-  --card: #131920;
-  --card-foreground: #ecf2f1;
-  --popover: #182128;
-  --popover-foreground: #ecf2f1;
-  --primary: #67e5cf;
-  --primary-foreground: #09241e;
-  --secondary: #202b32;
-  --secondary-foreground: #e0e9e7;
-  --muted: #192229;
-  --muted-foreground: #a3b1b8;
-  --accent: #23333a;
-  --accent-foreground: #e5f4ef;
-  --destructive: #fb929d;
-  --border: #29343d;
-  --input: #394852;
-  --ring: #67e5cf;
+  --background: #101010;
+  --foreground: #f4f4f4;
+  --card: #191919;
+  --card-foreground: #f4f4f4;
+  --popover: #202020;
+  --popover-foreground: #f4f4f4;
+  --primary: #f2f2f2;
+  --primary-foreground: #121212;
+  --secondary: #303030;
+  --secondary-foreground: #e6e6e6;
+  --muted: #242424;
+  --muted-foreground: #b2b2b2;
+  --accent: #303030;
+  --accent-foreground: #fafafa;
+  --destructive: #eaeaea;
+  --border: #393939;
+  --input: #525252;
+  --ring: #e6e6e6;
   --radius: 0.65rem;
-  --sidebar: #10161c;
-  --sidebar-foreground: #d2dddf;
+  --sidebar: #151515;
+  --sidebar-foreground: #dfdfdf;
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: #20322f;
-  --sidebar-accent-foreground: #adf3e7;
+  --sidebar-accent: #2c2c2c;
+  --sidebar-accent-foreground: #f5f5f5;
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
 }
@@ -75,5 +75,5 @@
   body { @apply bg-background text-foreground antialiased; font-family: var(--font-sans), system-ui, sans-serif; }
   :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
   button:not(:disabled), [role="button"]:not([aria-disabled="true"]) { cursor: pointer; }
-  ::selection { background: #24574e; color: #fff; }
+  ::selection { background: #565656; color: #fff; }
 }

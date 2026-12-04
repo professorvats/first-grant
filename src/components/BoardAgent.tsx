@@ -21,6 +21,7 @@ import {
   handoffFor,
   parseAgentRun,
   readAgentRun,
+  reviewSavedEvidence,
   saveAgentRun,
   subscribeAgentRun,
   type AgentCheckResult,
@@ -84,7 +85,6 @@ export function useBoardAgent(guide: Guide) {
     linearSeedDistribution(versionId) === guide.scenarioId;
   const check = useMemo(() => agentCheckFor(guide), [guide]);
   const [running, setRunning] = useState(false);
-  const [handoffOnly, setHandoffOnly] = useState(false);
   const [localRun, setLocalRun] = useState<string | null>(null);
   const active = useRef<AbortController | null>(null);
   useEffect(
@@ -125,7 +125,7 @@ export function useBoardAgent(guide: Guide) {
   const watchedDraft = useSyncExternalStore(subscribeWatch, readWatch, empty);
   const armed = watchedDraft !== null;
   const snapshot = useCallback(() => {
-    if (!linear) return check ? readAgentRun(versionId) : null;
+    if (!linear) return readAgentRun(versionId);
     let raw = localRun;
     if (!raw) {
       try {
@@ -142,7 +142,7 @@ export function useBoardAgent(guide: Guide) {
   const execute = useCallback(async () => {
     if (active.current || !isAgentArmed(versionId)) return;
     if (!linear && !check) {
-      setHandoffOnly(true);
+      saveAgentRun(versionId, reviewSavedEvidence(guide), guide);
       return;
     }
     const controller = new AbortController();
@@ -184,6 +184,9 @@ export function useBoardAgent(guide: Guide) {
         } catch {
           /* Keep this visit's result in memory. */
         }
+        // Only the outcome is shared with the dashboard. Draft fields and prefilled URLs stay in this tab.
+        saveAgentRun(versionId, { status: result.status, checkedAt: result.checkedAt,
+          message: result.status === "verified" ? "Linear manifest verified." : "Linear manifest needs attention." }, guide);
         setLocalRun(record);
       } else {
         let outcome: AgentCheckResult | null = null;
@@ -215,6 +218,7 @@ export function useBoardAgent(guide: Guide) {
                 "The check could not finish. Retry the agent or continue with the next task.",
               checkedAt: new Date().toISOString(),
             },
+            guide,
           );
         }
       }
@@ -224,12 +228,12 @@ export function useBoardAgent(guide: Guide) {
         setRunning(false);
       }
     }
-  }, [check, guide.sources, linear, versionId]);
+  }, [check, guide, linear, versionId]);
 
-  function run() {
+  const run = useCallback(() => {
     setAgentArmed(versionId, true);
     return execute();
-  }
+  }, [versionId, execute]);
 
   function pause() {
     setAgentArmed(versionId, false);
@@ -260,7 +264,6 @@ export function useBoardAgent(guide: Guide) {
     runtimeStep,
     running,
     result,
-    handoffOnly,
     armed,
     run,
     pause,
@@ -342,12 +345,12 @@ export function BoardAgent({
   onConfigure: () => void;
   onOpenPortal: (stepId: string) => void;
 }) {
-  const { check, linear, result, running, handoffOnly } = agent;
+  const { check, linear, result, running } = agent;
   const needsFields = linear && result?.status === "blocked";
   const next = needsFields
     ? guide.steps.find((step) => step.id === "prepare")
     : handoffFor(guide, statuses);
-  const showResult = !running && (result || handoffOnly || agent.armed);
+  const showResult = !running && (result || agent.armed);
   const canPause = agent.armed && (linear || connection.supported);
   const bufferPrimary = !!connection.buffer && agent.armed && !connection.verified && connection.bufferUi.stage !== "manual";
   const observingConsent = next && next.id === connection.stepId && connection.watching;
@@ -370,7 +373,7 @@ export function BoardAgent({
     ? "Validate the current app manifest and prepare the registration form."
     : check
       ? check.step.action
-      : "This guide has no public check the agent can run. See which setup step needs your account.";
+      : "Prepare a handoff from the saved evidence, open questions and unfinished tasks.";
   const owner = needsFields ? "Developer" : next?.owner;
   let title = "Setup agent";
   let summary = intro;
@@ -395,10 +398,9 @@ export function BoardAgent({
     title = "Checking…";
     summary = linear ? "Validating your current draft." : check?.step.title ?? intro;
   } else if (result) {
-    title = result.status === "verified" ? "Check complete" : "Needs attention";
+    title = !check && !linear ? "Evidence handoff ready" : result.status === "verified" ? "Check complete" : "Needs attention";
     summary = result.message;
-  } else if (handoffOnly) {
-    summary = next ? "This step needs someone with access to your account." : "No unfinished setup step was found.";
+
   }
 
   return (

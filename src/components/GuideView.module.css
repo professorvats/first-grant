@@ -144,7 +144,7 @@
   background: var(--primary);
 }
 .level[data-level="3"] i[data-filled="true"] {
-  background: #e4bd79;
+  background: #c0c0c0;
 }
 .factValue {
   font-size: 0.98rem;

@@ -13,6 +13,7 @@ export interface AgentCheckResult {
   message: string;
   checkedAt: string;
   url?: string;
+  guideLabel?: string;
   handoffUrl?: string;
   handoffLabel?: string;
   handoffStepId?: string;
@@ -31,7 +32,7 @@ const checks = {
   drive: {
     title: "Verify the scope for a file read",
     action:
-      "Check Google’s live Drive discovery document for the permission this scenario uses with files.get.",
+      "Check Google’s live Drive discovery document for the permission this setup option uses with files.get.",
     doneWhen: "The files.get method lists the exact OAuth scope in the guide.",
     blocker:
       "Check the scopes listed under files.get before configuring your client.",
@@ -102,6 +103,21 @@ export function agentCheckFor(
   };
 }
 
+/** Summarize the evidence a guide actually has when a provider check is unavailable. */
+export function reviewSavedEvidence(guide: Guide): AgentCheckResult {
+  const sources = new Set(guide.sources.map(source => source.id));
+  const documented = guide.steps.filter(step =>
+    (step.evidence.kind === "documented" || step.evidence.kind === "tested") &&
+    step.evidence.sourceIds.some(id => sources.has(id)),
+  ).length;
+  const coverage = guide.steps.length
+    ? documented + " of " + guide.steps.length + " tasks cite supporting evidence."
+    : "The saved guide has no documented setup tasks.";
+  const open = guide.unknowns[0] || "Confirm the next account step with its owner.";
+  return { status: "blocked", checkedAt: new Date().toISOString(),
+    message: "Reviewed the saved guide. " + coverage + " " + open };
+}
+
 /** The first unfinished guide step is the next handoff; verification never proves a user's private setup. */
 export function handoffFor(
   guide: Guide,
@@ -151,10 +167,28 @@ export function parseAgentRun(raw: string | null): AgentCheckResult | null {
   }
 }
 
-export function saveAgentRun(versionId: string, result: AgentCheckResult) {
+export function savedAgentGuides() {
+  const extra: { id: string; label: string }[] = [];
+  try {
+    const store = window.localStorage;
+    const prefix = "first-grant:agent-run:";
+    for (let index = 0; index < store.length; index++) {
+      const key = store.key(index);
+      if (!key?.startsWith(prefix)) continue;
+      const id = key.slice(prefix.length);
+      const result = parseAgentRun(store.getItem(key));
+      if (result && typeof result.guideLabel === "string" && /^[a-zA-Z0-9-]{1,100}$/.test(id)) {
+        extra.push({ id, label: result.guideLabel });
+      }
+    }
+  } catch { /* Storage may be unavailable in private contexts. */ }
+  return extra;
+}
+
+export function saveAgentRun(versionId: string, result: AgentCheckResult, guide?: Pick<Guide, "provider" | "scenario">) {
   // A slower run in another tab must not displace a newer observation.
   const previous = parseAgentRun(readAgentRun(versionId));
   if (previous && Date.parse(previous.checkedAt) > Date.parse(result.checkedAt))
     return;
-  saveProgressSnapshot(runKey(versionId), JSON.stringify(result));
+  saveProgressSnapshot(runKey(versionId), JSON.stringify(guide ? { ...result, guideLabel: guide.provider + " · " + guide.scenario } : result));
 }

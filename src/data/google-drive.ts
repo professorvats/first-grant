@@ -50,7 +50,7 @@ function driveGuide(wholeDrive: boolean): Guide {
         ? "Describe the feature that searches across a customer's entire Drive. Document why asking users to choose specific files would prevent that feature. Configure https://www.googleapis.com/auth/drive.readonly in the app and in Google Auth Platform."
         : "Give people a file picker and request https://www.googleapis.com/auth/drive.file. This permission lets the app modify files opened with it as well as read them. Limit the summarization feature to read operations.",
       doneWhen: wholeDrive ? "You can demonstrate the cross-file feature that requires restricted access." : "Your flow can work entirely with files the user selects or shares with the app.",
-      blocker: wholeDrive ? "If users can select their files first, switch to the selected-files guide and remove whole-Drive access." : "If the feature must discover files a user has never selected, switch to the whole-Drive scenario and review its verification requirements.",
+      blocker: wholeDrive ? "If users can select their files first, switch to the selected-files guide and remove whole-Drive access." : "If a workflow needs an unselected file, add a picker step before the agent tries to read it.",
       evidence: documented(wholeDrive ? "Google classifies drive.readonly as restricted even though it is read-only." : "Google classifies drive.file as non-sensitive and recommends it for per-file access.", "scopes"),
     },
     register,
@@ -104,4 +104,5 @@ function driveGuide(wholeDrive: boolean): Guide {
   });
 }
 
-export const driveGuides = [driveGuide(false), driveGuide(true)];
+export const drivePickedGuide = driveGuide(false);
+export const driveWholeGuide = driveGuide(true);

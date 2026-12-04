@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { DashboardOverview } from "./DashboardOverview";
+import { AgentConnection } from "./AgentConnection";
 import { ChevronRight } from "lucide-react";
 import type { ProviderResult } from "@/lib/types";
 import {
@@ -18,15 +20,16 @@ type HomeProps = {
   providers: ProviderResult[];
   onOpenGuide: (id: string) => void;
   onResearch: StartResearch;
+  onRunAgent: (id: string) => void;
 };
 
 const starterTopics: Record<string, string> = {
-  "google-drive": "Selected files or full Drive access",
+  "google-drive": "Access to files chosen by the user",
   notion: "Direct installs or a Marketplace listing",
   linear: "Private or public workspace installs",
 };
 
-export function HomeContent({ providers, onOpenGuide, onResearch }: HomeProps) {
+export function HomeContent({ providers, onOpenGuide, onResearch, onRunAgent }: HomeProps) {
   const [filter, setFilter] = useState("all");
   const ready = providers.filter((provider) => provider.scenarios.length);
   const visible = ready.filter(
@@ -40,10 +43,9 @@ export function HomeContent({ providers, onOpenGuide, onResearch }: HomeProps) {
   return (
     <div className="fg-library">
       <section className="fg-library-search" aria-labelledby="library-title">
-        <h1 id="library-title">Find an OAuth guide</h1>
+        <div className="fg-dashboard-title"><h1 id="library-title">Integration dashboard</h1><AgentConnection /></div>
         <p>
-          Search for an app to see its setup steps and approval requirements, or
-          enter a website to research it live.
+          Find an app by name or website to research its OAuth setup and approval requirements.
         </p>
         <ProviderSearch
           providers={providers}
@@ -52,10 +54,12 @@ export function HomeContent({ providers, onOpenGuide, onResearch }: HomeProps) {
         />
       </section>
 
+      <DashboardOverview providers={providers} onOpenGuide={onOpenGuide} onRunAgent={onRunAgent} />
+
       <section aria-labelledby="directory-title" className="fg-saved-guides">
         <div className="fg-saved-heading">
           <h2 id="directory-title">
-            Saved guides <span>{ready.length}</span>
+            Guides by app <span>{ready.length}</span>
           </h2>
           <Select value={filter} onValueChange={setFilter}>
             <SelectTrigger size="sm" aria-label="Filter saved guides">
@@ -94,8 +98,8 @@ export function HomeContent({ providers, onOpenGuide, onResearch }: HomeProps) {
                     <span className="fg-saved-count">
                       {provider.scenarios.length}{" "}
                       {provider.scenarios.length === 1
-                        ? "scenario"
-                        : "scenarios"}
+                        ? "setup option"
+                        : "setup options"}
                     </span>
                     <ChevronRight aria-hidden="true" size={16} />
                   </a>

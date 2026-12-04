@@ -23,6 +23,8 @@ import {
 import { CheckCheck, MoveRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import { AgentConnection } from "./AgentConnection";
+import { GuideHandoff } from "./GuideHandoff";
 import { LiftedTask, StatusTab, TaskLane } from "./TaskLanes";
 import {
   boardCollisions,
@@ -416,6 +418,10 @@ function Board({ guide, agent, connection, onShowStep, onConfigure, onOpenPortal
         onConfigure={onConfigure}
         onOpenPortal={onOpenPortal}
       />
+      <div className="fg-board-tools">
+        <GuideHandoff guide={guide} steps={Array.from(steps.values())} statuses={statuses} result={agent.result} />
+        <AgentConnection />
+      </div>
       {count === 0 ? (
         <div className={styles.noTasks}>
           <CheckCheck aria-hidden="true" />

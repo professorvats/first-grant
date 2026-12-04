@@ -2,7 +2,7 @@ import { seedGuides } from "@/data/guides";
 import type { Guide, ProviderResult } from "./types";
 
 const libraryDescriptions: Record<string, string> = {
-  "google-drive": "See how file access changes Google's review requirements.",
+  "google-drive": "Configure Google Drive access for files users pick.",
   notion: "Choose who can install your integration and when to list it.",
   linear: "Validate an OAuth app manifest before opening Linear.",
 };

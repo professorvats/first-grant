@@ -4,8 +4,8 @@
   gap: 16px;
   padding: 19px;
   border-radius: var(--radius, 0.7rem);
-  border: 1px solid var(--border, #29343d);
-  background: var(--card, #131920);
+  border: 1px solid var(--border, #323232);
+  background: var(--card, #181818);
   box-shadow: none;
 }
 .header,
@@ -21,10 +21,10 @@
   letter-spacing: -0.025em;
 }
 .heading svg {
-  color: #67e5cf;
+  color: #c9c9c9;
 }
 .header [data-slot="card-description"] {
-  color: var(--muted-foreground, #a3b1b8);
+  color: var(--muted-foreground, #afafaf);
   font-size: 0.86rem;
   line-height: 1.6;
 }
@@ -47,7 +47,7 @@
   width: 100%;
 }
 .error {
-  color: #ffac9f;
+  color: #bdbdbd;
   font-size: 0.8rem;
 }
 .actions,
@@ -59,7 +59,7 @@
   margin-top: 16px;
 }
 .success {
-  color: #67e5cf;
+  color: #c9c9c9;
   font-size: 0.82rem;
 }
 .success span {
@@ -71,7 +71,7 @@
   margin: 12px 0 0;
   font-size: 0.75rem;
   line-height: 1.5;
-  color: var(--muted-foreground, #a3b1b8);
+  color: var(--muted-foreground, #afafaf);
 }
 @media (max-width: 580px) {
   .fields {

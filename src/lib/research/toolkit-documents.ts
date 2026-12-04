@@ -204,6 +204,7 @@ export async function providerPassages(
   // On suite domains keep only curated product entry points and specific references
   // from this exact toolkit. Generic navigation on a suite can lead to sibling APIs.
   const targets = new Set<string>();
+  if (target.slug === "slack" && site === "slack.dev") targets.add("https://docs.slack.dev/app-management/distribution/");
   if (
     (curated ||
       !shared ||
@@ -230,6 +231,10 @@ export async function providerPassages(
   };
   await Promise.all([...targets].map(fetchPage));
   if (!shared) {
+    const policy = pages.flatMap(p => p.links).filter(l => {
+      const url = publicUrl(l.url);
+      return url && allowed(url) && /app.management\/distribution|app distribution|app lifecycle.*distribution|publish.*app|submitting.*marketplace/i.test(l.url + " " + l.title);
+    }).sort((a,b) => a.url.length - b.url.length)[0];
     const follow = pages
       .flatMap((p) => p.links)
       .filter((l) => {
@@ -242,13 +247,12 @@ export async function providerPassages(
         );
       })
       .sort((a, b) => rankLink(b.url, b.title) - rankLink(a.url, a.title));
-    await Promise.all(
-      [...new Set(follow.map((l) => l.url))].slice(0, 2).map(fetchPage),
-    );
+    const urls = new Set([...(policy ? [policy.url] : []), ...follow.map(l => l.url)]);
+    await Promise.all([...urls].slice(0, 3).map(fetchPage));
   }
   const facts = collectEvidence(pages, checkedAt).filter(
     (f) =>
-      /oauth|authoriz|authenticat|permission|scope|app registration|register.{0,12}app/i.test(
+      /oauth|authoriz|authenticat|permission|scope|app registration|register.{0,12}app|distribution|marketplace/i.test(
         f.title + " " + f.section + " " + new URL(f.url).pathname,
       ) && !/sign in with|single.sign.on|provider login/i.test(f.title),
   );

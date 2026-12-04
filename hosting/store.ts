@@ -17,8 +17,13 @@ function db(): Binding {
 }
 
 export async function saveGuide(guide: Guide): Promise<void> {
-  await db().prepare("INSERT INTO first_grant_guides(version_id, slug, scenario_id, checked_at, body) VALUES (?,?,?,?,?)")
-    .bind(guide.versionId, guide.slug, guide.scenarioId, guide.checkedAt, JSON.stringify(guide)).run();
+  return saveGuides([guide]);
+}
+
+export async function saveGuides(guides: Guide[]): Promise<void> {
+  const rows = guides.map(() => "(?,?,?,?,?)").join(",");
+  const values = guides.flatMap(guide => [guide.versionId, guide.slug, guide.scenarioId, guide.checkedAt, JSON.stringify(guide)]);
+  await db().prepare("INSERT INTO first_grant_guides(version_id, slug, scenario_id, checked_at, body) VALUES " + rows).bind(...values).run();
 }
 
 export async function getGuide(versionId: string): Promise<Guide | null> {

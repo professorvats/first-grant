@@ -23,6 +23,7 @@ const shape = z.object({
     checkedAt: text,
   })).max(50),
   researchMethod: z.enum(["extractive","model-reviewed"]).optional(),
+  researchEntry: z.url({ protocol: /^https$/ }).optional(),
   checkedAt: text, origin: z.enum(["library","research"]), status: z.enum(["ready","partial"]),
   unknowns: z.array(text).max(50),
 });

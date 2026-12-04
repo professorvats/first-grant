@@ -274,7 +274,7 @@ async function checkToolkit(
       "’s live toolkit confirms the registration owner. " +
       statements.join(" "),
   };
-  if (managed.length)
+  if (managed.length && !guide.scenarioId.startsWith("own-"))
     return {
       ...result,
       handoffUrl: authConfigs,
@@ -349,8 +349,16 @@ async function observe(
     const source = guide.sources.find(
       (s) => s.id === check.step.evidence.sourceIds[0],
     )!;
-    const site = providerSite(guide.domain);
+    let site = providerSite(guide.domain);
     const url = publicUrl(source.url);
+    const origin = guide.researchEntry && publicUrl(guide.researchEntry);
+    if (url && site && siteOf(url) !== site && origin && siteOf(origin) === site) {
+      try {
+        const entry = await read(origin.href, signal, u => siteOf(u) === site);
+        if (parseDoc(entry.url, entry.body, entry.mime).links.some(l => l.currentManual && l.url === url.href))
+          site = siteOf(url);
+      } catch { /* The provider must still designate the external manual. */ }
+    }
     if (!url || !site || siteOf(url) !== site)
       observation = blocked(
         "The registration citation could not be tied to this provider’s website.",
@@ -361,7 +369,9 @@ async function observe(
         source.url,
       );
       try {
-        if (await registrationPassage(source, site, signal, read)) {
+        const passage = await registrationPassage(source, site, signal, read);
+        if (passage) {
+          const portal = passage.portal && await visitRegistrationPortal(passage.portal, signal, read);
           observation = {
             status: "verified",
             url: source.url,
@@ -370,9 +380,9 @@ async function observe(
               source.section +
               "” on " +
               url.hostname +
-              ". Open that section to register the app under your account.",
-            handoffUrl: source.url,
-            handoffLabel: "Open registration instructions",
+              "." + (portal ? " " + portal.text : ""),
+            handoffUrl: passage.portal?.href ?? source.url,
+            handoffLabel: passage.portal ? "Open app settings" : "Open registration instructions",
             handoffStepId: "registration",
           };
         }

@@ -10,6 +10,24 @@ type Rule = {
 };
 const rules: Rule[] = [
   {
+    kind: "api-key",
+    content: /API keys? (?:is|are) (?:also )?required when using OAuth|(?:still need|must|also need) to (?:create|generate|supply) an? API key.{0,60}(?:requests|OAuth)/i,
+  },
+  {
+    kind: "admin",
+    content: /(?:workspace|organization|tenant)s?.{0,85}(?:restrict app install|enable admin approval|only allow.{0,35}app)|(?:administrators?|admins?|owners?).{0,50}(?:approv.{0,15}installation|must approve|can provide authorization)/i,
+    prefer: /restrict app install|enable admin approval/i,
+  },
+  {
+    kind: "pilot",
+    content: /(?:unlisted|private distribution).{0,130}(?:pilot|early customers|testing)|(?:pilot|early customers).{0,80}unlisted/i,
+  },
+  {
+    kind: "commercial",
+    content: /commercial.{0,110}(?:marketplace|submit|review)|marketplace.{0,85}commercial distribution/i,
+    prefer: /should be submitted|must|only appropriate/i,
+  },
+  {
     kind: "unsupported",
     content:
       /(?:API|we|this platform|this service) (?:does not|doesn.t|do not|don.t|cannot|can.t) (?:currently )?(?:support|offer|provide) (?:third.party )?OAuth|OAuth(?: 2(?:\.0)?)? (?:is (?:currently )?(?:not supported|unavailable)|isn.t supported)/i,
@@ -34,7 +52,7 @@ const rules: Rule[] = [
   },
   {
     kind: "redirect",
-    content: /redirect[ _-](?:uri|url)|callback[ _-](?:uri|url|address)/i,
+    content: /redirect[ _-](?:uris?|urls?)|callback[ _-](?:uri|url|address)/i,
     prefer: /\b(?:must|matches|match|add|specify|register|enter|configure)\b/i,
   },
   {
@@ -102,6 +120,7 @@ export function collectEvidence(pages: Doc[], checkedAt: string): Fact[] {
       ) && !/(sign in|not found|access denied|404)/i.test(page.title),
   );
   const facts: Fact[] = [];
+  const manuals = new Set(pages.flatMap(page => page.links.filter(l => l.currentManual).map(l => l.url)));
   const sourceIds = new Map<string, string>();
   for (const rule of rules) {
     const choices: {
@@ -124,12 +143,21 @@ export function collectEvidence(pages: Doc[], checkedAt: string): Fact[] {
           if (
             text.length > 750 ||
             text.length < 28 ||
-            /\{\s*"|[<>{}]{2}|^(?:curl |https?:|GET |POST |OAuth Reference)/i.test(
+            /\{\s*"|[<>{}]{2}|^(?:curl |https?:|OAuth Reference)/i.test(
               text,
             )
           )
             continue;
-          if (!rule.content.test(text) || differentFlow.test(text)) continue;
+          const identityRead = rule.kind === "test" &&
+            /(?:\/me\b|\/(?:accounts|users)\/verify_credentials\b|GET\s+\/(?:v\d+\/)?(?:users?\/me|me|profile)\b)/i.test(text) &&
+            !/revoke|delete|remove|deactivat|client.credentials|\b(?:POST|PUT|DELETE|PATCH)\b/i.test(text);
+          const approval = rule.kind === "consent" && /\b(?:user|you)(?:'ll| will)? (?:then )?(?:approves?|authorizes?|grants?) (?:your |the |access)/i.test(text);
+          const recommended = rule.kind === "pkce" && /PKCE.*recommend/i.test(block.heading) &&
+            /method.{0,40}recommends|recommend.{0,35}(?:authorization code|PKCE)/i.test(text) && !/implicit/i.test(text);
+          const tokenPost = rule.kind === "exchange" && /\bPOST\b/i.test(text) &&
+            /https:\/\/[\w.-]+\.[a-z]+\/[^\s]*\/(?:access_)?token\b/i.test(text) && !/refresh|revoke|introspect/i.test(text);
+          if ((!rule.content.test(text) && !identityRead && !approval && !recommended && !tokenPost) || differentFlow.test(text)) continue;
+          if (/https?:\/\/[\w-]+(?:\/|\s|$)/i.test(text)) continue;
           if (
             rule.kind === "test" &&
             /refresh(?:ing)? (?:expired )?(?:access )?tokens?|token expir(?:y|ation)/i.test(section)
@@ -184,6 +212,10 @@ export function collectEvidence(pages: Doc[], checkedAt: string): Fact[] {
           )
             continue;
           let score = /oauth|authoriz/.test(pageContext.toLowerCase()) ? 3 : 0;
+          if (identityRead) score += 18;
+          if (manuals.has(page.url)) score += 6;
+          if (recommended) score += 8;
+          if (rule.kind === "registration" && /first step|register (?:an?|your) application (?:on|at|in)/i.test(text)) score += 12;
           if (rule.prefer?.test(text)) score += 5;
           if (rule.content.test(block.heading)) score += 2;
           if (
@@ -208,6 +240,7 @@ export function collectEvidence(pages: Doc[], checkedAt: string): Fact[] {
           if (text.length > 65 && text.length <= 255) score += 2;
           if (text.length > 350 || /deprecat|legacy|historical/i.test(context))
             score -= 4;
+          if (rule.kind === "pkce" && /recommend.{0,35}(?:client.secret|step \d)/i.test(text)) score -= 12;
           if (
             /\bFAQ\b|tutorial|sample/i.test(page.title) &&
             rule.kind !== "wait"

@@ -46,7 +46,11 @@ export async function download(
     const addr = selectPublicAddress(addresses);
     if (!addr) throw new Error("URL has no public address.");
     const current = url;
-    // Connect to the exact address we examined. Keep TLS and HTTP bound to the original hostname.
+    // Preserve the resolver's NAT64 route on IPv6 networks after validating its public A record.
+    const first = addresses[0];
+    const viaNat64 = first?.family === 6 && addr.family === 4 &&
+      ipaddr.parse(first.address).match(ipaddr.parseCIDR("64:ff9b::/96")) &&
+      ipaddr.parse(first.address).toByteArray().slice(12).join(".") === addr.address;
     const result = await new Promise<{
       redirect?: string;
       body: string;
@@ -54,7 +58,7 @@ export async function download(
     }>((resolve, reject) => {
       const request = get(
         {
-          hostname: addr.address,
+          hostname: viaNat64 ? first.address : addr.address,
           servername: current.hostname,
           agent: false,
           path: current.pathname + current.search,

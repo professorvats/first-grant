@@ -466,6 +466,11 @@
   display: block;
   font-weight: 450;
 }
+.agentHandoff small {
+  display: block;
+  color: var(--muted-foreground);
+  margin-top: 0.3rem;
+}
 .handoffActions {
   display: flex;
   align-items: center;

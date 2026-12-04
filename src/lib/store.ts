@@ -51,13 +51,19 @@ async function postgres() {
 }
 
 export async function saveGuide(guide: Guide): Promise<void> {
-  const values = [guide.versionId, guide.slug, guide.scenarioId, guide.checkedAt, JSON.stringify(guide)];
+  return saveGuides([guide]);
+}
+
+export async function saveGuides(guides: Guide[]): Promise<void> {
+  const values = guides.flatMap(guide => [guide.versionId, guide.slug, guide.scenarioId, guide.checkedAt, JSON.stringify(guide)]);
   const insert = `INSERT INTO ${table} (version_id, slug, scenario_id, checked_at, body) VALUES`;
+  const rows = guides.map(() => "(?,?,?,?,?)").join(",");
   if (process.env.DATABASE_URL) {
     const pool = await postgres();
-    await pool.query(`${insert} ($1,$2,$3,$4,$5)`, values);
+    let index = 0;
+    await pool.query(insert + rows.replace(/\?/g, () => "$" + ++index), values);
   } else {
-    sqlite().prepare(`${insert} (?,?,?,?,?)`).run(...values);
+    sqlite().prepare(insert + rows).run(...values);
   }
 }
 

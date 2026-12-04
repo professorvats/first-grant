@@ -14,6 +14,26 @@ import {
 } from "../src/lib/research/public-url";
 
 const checkedAt = "2026-12-04T09:00:00.000Z";
+
+test("a provider-designated current manual supplies missing first-test steps", () => {
+  const entry = parseDoc("https://api.stackexchange.com/docs/authentication",
+    '<p>For current details visit the <a href="https://stackapps.com/help/api-authentication">API authentication help center</a>.</p>' +
+    '<h2>OAuth</h2><p>OAuth applications request access on behalf of a user.</p><p>The redirect_uri must be registered.</p>' +
+    '<p>An empty scope allows an app to identify a user via the /me method.</p>', "text/html");
+  const manual = parseDoc("https://stackapps.com/help/api-authentication",
+    '<h1>API Authentication</h1><p>The first step is to register an application on Stack Apps.</p>' +
+    '<p>API keys are also required when using OAuth authentication.</p><p>Authorization Code with PKCE is recommended for web applications.</p>' +
+    '<p>You will then authorize your app and return to the redirect URI.</p>' +
+    '<p>POST the authorization code to https://stackoverflow.com/oauth/access_token for a token.</p>', "text/html");
+  assert.equal(entry.links.find(l => l.url === manual.url)?.currentManual, true);
+  const guide = (pages: typeof entry[]) => deriveGuide(identity, "", collectEvidence(pages, checkedAt), checkedAt);
+  assert.equal(guide([entry]).effort.kind, "unknown");
+  const complete = guide([entry, manual]);
+  for (const id of ["registration","api-key","consent","exchange","pkce","test"])
+    assert.ok(complete.steps.some(s => s.id === id), id);
+  assert.match(complete.steps.find(s => s.id === "test")!.action, /\/me/);
+  assert.equal(complete.effort.kind, "estimate");
+});
 const identity = {
   name: "Parchment",
   site: "parchment.com",

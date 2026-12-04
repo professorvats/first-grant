@@ -229,22 +229,6 @@
 .reading ul li + li {
   margin-top: 0.3rem;
 }
-.detailFacts {
-  margin: 1.2rem 0;
-}
-.detailFacts > div {
-  display: grid;
-  grid-template-columns: 8rem minmax(0, 1fr);
-  gap: 1rem;
-  border-top: 1px solid var(--border);
-  padding: 0.85rem 0;
-}
-.detailFacts dt {
-  font-weight: 550;
-}
-.detailFacts dd {
-  margin: 0;
-}
 .evidence {
   flex-wrap: wrap;
   gap: 0.35rem;
@@ -392,10 +376,6 @@
   }
   .tabList [role="tab"] {
     font-size: 0.84rem;
-  }
-  .detailFacts > div {
-    grid-template-columns: 1fr;
-    gap: 0.2rem;
   }
 }
 @media (max-width: 400px) {

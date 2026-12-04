@@ -12,6 +12,25 @@ import {
 import { selectPublicAddress } from "../src/lib/research/network";
 
 const checkedAt = "2030-01-01T00:00:00.000Z";
+
+test("managed installation and developer-owned distribution use their own approvals", () => {
+  const facts = [["admin", "Workspace admins may restrict installation."],
+    ["pilot", "Use unlisted distribution for a customer pilot."],
+    ["commercial", "Submit commercial apps for Marketplace review."]].map(([kind, excerpt]) => ({
+    kind, excerpt, title: "App distribution", section: kind, checkedAt,
+    id: kind, url: "https://example.com/docs/distribution",
+  }));
+  const managed = checkedGuide(composeDirectoryGuide(target, docs, "example.com", facts, "", checkedAt));
+  assert.ok(managed.steps.some(s => s.id === "workspace-approval" && s.owner === "Workspace admin"));
+  assert.ok(!managed.steps.some(s => s.id === "register"));
+  for (const [route, expected] of [["own-pilot", /unlisted/], ["own-commercial", /Marketplace/]] as const) {
+    const guide = checkedGuide(composeDirectoryGuide(target, docs, "example.com", facts, "", checkedAt, route));
+    assert.ok(guide.steps.some(s => s.id === "register"));
+    assert.match(guide.steps.find(s => s.id === "launch")!.action, expected);
+    assert.equal(guide.wait.kind, "unknown");
+    assert.equal(guide.scenarioId, route);
+  }
+});
 const target: DirectoryResearchTarget = {
   name: "Example Calendar",
   slug: "example_calendar",

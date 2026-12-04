@@ -307,7 +307,7 @@ function configHandoff(
     preferred.find((value) => entry.oauthMethods.includes(value));
   if (method !== "OAUTH2" && method !== "OAUTH1") return;
   const protocol = method === "OAUTH2" ? "OAuth 2.0" : "OAuth 1";
-  const instruction = entry.managedMethods.includes(method)
+  const instruction = entry.managedMethods.includes(method) && !guide.scenarioId.startsWith("own-")
     ? "Select " +
       entry.name +
       ", choose managed " +
@@ -439,6 +439,7 @@ export function BoardAgent({
                 <>
                   <span>{owner} up next</span>
                   {observingConsent ? next.title : instruction}
+                  {guide.origin === "research" && <small>Done when: {next.doneWhen}</small>}
                 </>
               ) : guide.steps.length ? (
                 "All guide tasks are complete."

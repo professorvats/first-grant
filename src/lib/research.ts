@@ -15,6 +15,7 @@ export async function researchGuide(
   onProgress: (message: string) => void,
   signal?: AbortSignal,
   directoryTarget?: DirectoryResearchTarget,
+  alternatives?: Guide[],
 ): Promise<Guide> {
   const abort = signal ?? new AbortController().signal;
   const deadline = AbortSignal.timeout(85000);
@@ -27,6 +28,7 @@ export async function researchGuide(
       onProgress,
       budget,
       checkedAt,
+      alternatives,
     );
   onProgress("Resolving the provider and its official documentation domain.");
   const identity = await resolveProvider(query, budget);
@@ -37,15 +39,16 @@ export async function researchGuide(
   );
   const { pages, followup } = await gatherDocs(identity, onProgress, budget);
   let facts = collectEvidence(pages, checkedAt);
+  const missing = ["registration", "consent", "exchange", "test"].filter(kind => !facts.some(f => f.kind === kind));
   if (
     !facts.some((f) => f.kind === "review") ||
     !facts.some((f) => f.kind === "wait") ||
-    !facts.some((f) => f.kind === "registration")
+    missing.length
   ) {
     onProgress(
       "Following one more set of official links for missing setup or review details.",
     );
-    await followup();
+    await followup(missing);
     facts = collectEvidence(pages, checkedAt);
   }
   abort.throwIfAborted();

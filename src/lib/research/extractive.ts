@@ -65,6 +65,13 @@ export function deriveGuide(
     blocker:
       "Compare the scheme, domain, port and full path of the registered callback with the one your app sends.",
   });
+  add("api-key", {
+    title: "Create the API key required for OAuth requests",
+    phase: "First test", owner: "Developer",
+    action: byKind.get("api-key")?.excerpt ?? "",
+    doneWhen: "Your test client has both the application API key and the OAuth configuration.",
+    blocker: "Ask the app owner to generate the required key in the registered application.",
+  });
   add("permissions", {
     title: "Choose permissions for the feature",
     phase: "First test",
@@ -125,6 +132,20 @@ export function deriveGuide(
     blocker:
       "If the instructions cover a directory listing, ask the provider whether direct distribution follows a separate path.",
   });
+  for (const step of steps) {
+    const fact = byKind.get(step.id);
+    if (fact && ["consent", "exchange", "test", "pkce", "permissions", "redirect"].includes(step.id)) {
+      step.action = fact.excerpt + " " + step.action;
+    }
+  }
+  const missing = ["registration", "consent", "exchange", "test"].filter(id => !byKind.has(id));
+  const gaps: Record<string, string> = {
+    registration: "App owner: which provider portal or registration endpoint issues the client ID for this web app?",
+    consent: "Developer: which authorization flow should the test user open, and which callback receives the grant?",
+    exchange: "Developer: how does this client exchange the grant for a user access token?",
+    test: "Developer: which read-only API call and scope verify the consenting user's identity or data?",
+  };
+  if (confirmed) unknowns.push(...missing.map(id => gaps[id]));
   if (byKind.has("unsupported"))
     unknowns.push(
       "The provider explicitly describes an OAuth limitation. Confirm the supported authentication method before investing in registration.",
@@ -168,7 +189,7 @@ export function deriveGuide(
     const useful = registration.excerpt
       .split(/(?<=[.!?])\s+(?=[A-Z])/)
       .find((s) =>
-        /visit|navigate|click|select|open|use the|developer (?:console|portal)|dashboard|(?:user|account|developer|application) settings/i.test(
+        /visit|navigate|click|select|open|use the|register an application on|developer (?:console|portal)|dashboard|(?:user|account|developer|application) settings/i.test(
           s,
         ),
       );
@@ -181,7 +202,7 @@ export function deriveGuide(
           .replace(/[.:]$/, "") + ".";
   }
   const nextAction =
-    steps[0]?.action ??
+    (confirmed && missing.includes("registration") ? gaps.registration : steps[0]?.action) ??
     "Find the provider's official instructions for registering a third-party OAuth client and research that documentation URL.";
   const slug = identity.slug ?? domainSlug(identity.site);
   const sources = new Map(facts.map(({ kind, ...source }) => [source.id, source]));
@@ -195,6 +216,7 @@ export function deriveGuide(
     checkedAt,
     origin: "research" as const,
     researchMethod: "extractive" as const,
+    researchEntry: identity.entry.href,
     sources: [...sources.values()],
     steps,
     status: (!confirmed || unknowns.length
@@ -223,13 +245,13 @@ export function deriveGuide(
           ],
         }
       : unknown("Provider OAuth support needs confirmation"),
-    effort: confirmed
+    effort: confirmed && !missing.length
       ? {
-          text: "Allow 30–90 minutes for a first test if you already have developer access and a working callback. Planning estimate only.",
+          text: "Allow 30–90 minutes of developer time for registration, consent and one API read, assuming developer access, a working callback and an eligible test account. Approval waits are separate.",
           kind: "estimate",
           sourceIds: [],
         }
-      : unknown("Insufficient setup evidence to estimate effort"),
+      : unknown(confirmed ? "First-test effort depends on an unresolved step. " + gaps[missing[0]] : "Insufficient setup evidence to estimate effort"),
     wait:
       timeline && confirmed
         ? {

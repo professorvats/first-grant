@@ -200,8 +200,9 @@ export async function gatherDocs(
   signal: AbortSignal,
 ) {
   const extra = new Set<string>();
+  const manuals = new Set<string>();
   const allowed = (url: URL) =>
-    siteOf(url) === identity.site || extra.has(url.hostname);
+    siteOf(url) === identity.site || extra.has(url.hostname) || manuals.has(url.href);
   const visited = new Set<string>();
   const pages: Doc[] = [];
   const candidates = new Map<string, Link>();
@@ -235,6 +236,7 @@ export async function gatherDocs(
       ) {
         for (const link of page.links) {
           const target = publicUrl(link.url);
+          if (link.currentManual && target && !target.search) manuals.add(target.href);
           if (
             !target ||
             !/^(?:developer(?:s| docs| portal| platform)?|api documentation|api reference|api docs|documentation|developer documentation)$/i.test(
@@ -318,7 +320,22 @@ export async function gatherDocs(
   await Promise.all(pick(4).map((u) => getPage(u)));
   return {
     pages,
-    followup: async () => {
+    followup: async (missingSetup: string[] = []) => {
+      if (missingSetup.length) {
+        const topics: Record<string, RegExp> = {
+          registration: /register|getting.started|app.management|create.*app/i,
+          consent: /authoriz|grant|consent/i,
+          exchange: /oauth|code.flow|access.token/i,
+          test: /current.user|verify.credentials|first.*request|\/me\b|quickstart/i,
+        };
+        const links = [...candidates.values()].filter(l => !visited.has(l.url));
+        const targets = missingSetup.flatMap(kind => {
+          const link = links.filter(l => topics[kind]?.test(l.title + " " + l.url))
+            .sort((a, b) => rankLink(b.url, b.title) - rankLink(a.url, a.title))[0];
+          return link ? [link.url] : [];
+        });
+        await Promise.all([...new Set([...manuals, ...targets])].slice(0, 5).map(u => getPage(u)));
+      }
       await search(true);
       const chosen = pick(3, true);
       await Promise.all(chosen.map((u) => getPage(u)));

@@ -507,7 +507,15 @@ async function checkBoardWorkflow(page, browser, base, guide, checkId) {
   await checkProgress(page, 1, count);
 
   await page.getByRole("tab", {name: "Setup details", exact: true}).click();
-  await expect(page.getByRole("tabpanel", {name: "Setup details"})).toBeVisible();
+  const details = page.getByRole("tabpanel", {name: "Setup details"});
+  await expect(details).toBeVisible();
+  await expect(details).not.toContainText(guide.summary);
+  await expect(details).not.toContainText(guide.effort.text);
+  const estimate = page.getByRole("button", {name: /^Setup estimate,/});
+  await estimate.click();
+  await expect(estimate).toHaveText(new RegExp("Setup estimate"));
+  await expect(estimate).toContainText(guide.effort.text);
+  await estimate.click();
   await page.getByRole("tab", {name: "Sources & evidence", exact: true}).click();
   await expect(page.getByRole("tabpanel")).toContainText(guide.sources[0].title);
   await page.getByRole("tab", {name: "Tasks", exact: true}).click();

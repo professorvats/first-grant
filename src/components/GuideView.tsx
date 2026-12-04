@@ -200,6 +200,10 @@ function ShareGuide({ guide }: { guide: Guide }) {
 }
 
 function firstStepLink(guide: Guide, step: Step) {
+  if (guide.origin === "research" && step.id === "registration") {
+    const verified = guide.sources.find(s => s.id === "registration-check");
+    if (verified) return { title: "Open app settings", href: verified.url, opensPortal: true };
+  }
   if (step.id !== guide.steps[0]?.id) return;
   if (guide.origin === "library" && guide.slug !== "linear") {
     if (step.id === "eligibility") {
@@ -217,8 +221,7 @@ function firstStepLink(guide: Guide, step: Step) {
         href: source.url,
       };
   }
-  const linked =
-    guide.sources.find((source) => source.id === "toolkit") ??
+  const linked = guide.sources.find((source) => source.id === "toolkit") ??
     guide.sources.find((source) => step.evidence.sourceIds.includes(source.id));
   if (linked) return { title: "Read setup instructions", href: linked.url };
 }
@@ -234,6 +237,7 @@ function GuideDetails({
   onResearch,
 }: GuideProps) {
   const [tab, setTab] = useState("tasks");
+  const [expandedFact, setExpandedFact] = useState("");
   const [stepId, setStepId] = useState("");
   const [sourceId, setSourceId] = useState("");
   const opener = useRef<HTMLElement | null>(null);
@@ -376,13 +380,14 @@ function GuideDetails({
         )}
       </div>
       <div className={styles.glance} aria-label="Setup and approval overview">
-        {facts.map(({ title, value, Icon, level }) => (
+        {facts.map(({ title, value, Icon, level, finding }) => (
           <Button
             variant="ghost"
             type="button"
             key={title}
-            aria-label={title + ", " + value + ". Open setup details"}
-            onClick={() => changeTab("details")}
+            aria-label={title + ", " + value + ". Show assumptions and evidence"}
+            aria-expanded={expandedFact === title}
+            onClick={() => setExpandedFact(expandedFact === title ? "" : title)}
           >
             <span className={styles.factLabel}>
               {level ? (
@@ -400,10 +405,12 @@ function GuideDetails({
               )}
               {title}
             </span>
-            <span className={styles.factValue}>{value}</span>
+            <span className={styles.factValue}>{expandedFact === title ? finding.text : value}</span>
           </Button>
         ))}
       </div>
+      {expandedFact && <Evidence finding={facts.find(f => f.title === expandedFact)!.finding}
+        sources={guide.sources} onSource={showSource} />}
       <Tabs value={tab} onValueChange={changeTab} className={styles.tabs}>
         <TabsList
           aria-label="Guide sections"
@@ -439,22 +446,6 @@ function GuideDetails({
         <TabsContent value="details" className={styles.panel}>
           <section className={styles.reading}>
             <h2>Setup details</h2>
-            <p>{guide.summary}</p>
-            <dl className={styles.detailFacts}>
-              {facts.map(({ title, finding }) => (
-                <div key={title}>
-                  <dt>{title}</dt>
-                  <dd>
-                    {finding.text}
-                    <Evidence
-                      finding={finding}
-                      sources={guide.sources}
-                      onSource={showSource}
-                    />
-                  </dd>
-                </div>
-              ))}
-            </dl>
             <h3>Where to start</h3>
             <p>{guide.nextAction}</p>
             {guide.unknowns.length > 0 && (
@@ -480,7 +471,7 @@ function GuideDetails({
                   size="sm"
                   onClick={() =>
                     onResearch(
-                      guide.domain,
+                      guide.researchEntry ?? guide.domain,
                       scenarios.some(
                         (scenario) => scenario.id === guide.scenarioId,
                       )

@@ -4,7 +4,7 @@ import { publicUrl } from "./network";
 export interface Doc {
   url: string;
   title: string;
-  links: { url: string; title: string }[];
+  links: { url: string; title: string; currentManual?: boolean }[];
   blocks: {
     heading: string;
     text: string;
@@ -19,11 +19,18 @@ export function clean(value: string): string {
 
 export function parseDoc(url: string, body: string, mime: string): Doc {
   const doc: Doc = { url, title: new URL(url).hostname, blocks: [], links: [] };
-  const addLink = (href: string, title: string) => {
+  const addLink = (href: string, title: string, context = "") => {
     try {
       const target = publicUrl(new URL(href, url).href);
-      if (target && !doc.links.some((link) => link.url === target.href))
-        doc.links.push({ url: target.href, title: clean(title).slice(0, 180) });
+      if (!target) return;
+      const currentManual = /current|up.to.date|updated|latest/i.test(context) &&
+        /authenticat|oauth|authoriz/i.test(title) && /help|guide|manual|document/i.test(title);
+      const existing = doc.links.find((link) => link.url === target.href);
+      if (existing) {
+        if (currentManual) existing.currentManual = true;
+      } else {
+        doc.links.push({ url: target.href, title: clean(title).slice(0, 180), currentManual });
+      }
     } catch {
       /* Ignore malformed links inside provider pages. */
     }
@@ -88,7 +95,7 @@ export function parseDoc(url: string, body: string, mime: string): Doc {
       $("title").first().text() || $("h1").first().text() || doc.title,
     ).slice(0, 180);
     $("script,style,noscript,template,svg").remove();
-    $("a[href]").each((_, e) => addLink($(e).attr("href") ?? "", $(e).text()));
+    $("a[href]").each((_, e) => addLink($(e).attr("href") ?? "", $(e).text(), $(e).closest("p").text()));
     $(
       "nav, aside, footer, header, [role=navigation], pre, button, form",
     ).remove();
@@ -97,11 +104,18 @@ export function parseDoc(url: string, body: string, mime: string): Doc {
       : $("main").length
         ? $("main").first()
         : $("body");
-    root.find("h1,h2,h3,h4,h5,h6,p,li,tr,dd").each((_, el) => {
-      const value = clean($(el).text());
+    const selector = "h1,h2,h3,h4,h5,h6,p,li,tr,dd";
+    const blocks = root.length ? root.find(selector) : $(selector);
+    blocks.each((_, el) => {
+      let node = $(el);
+      if (el.tagName === "li") {
+        node = node.clone();
+        node.find("ul,ol,p").remove();
+      }
+      const value = clean(node.text());
       if (/^h[1-6]$/.test(el.tagName)) {
         setHeading(Number(el.tagName[1]), value, $(el).attr("id"));
-      } else if (el.tagName !== "li" || $(el).find("p,li").length === 0) {
+      } else {
         addText(value);
       }
     });
@@ -131,7 +145,7 @@ export function parseDoc(url: string, body: string, mime: string): Doc {
       }
       if (code) continue;
       for (const m of line.matchAll(/\[([^\[\]]*)\]\(([^\s)]+)\)/g))
-        addLink(m[2], m[1]);
+        addLink(m[2], m[1], line);
       if (/^#{1,6}\s/.test(line)) {
         flush();
         setHeading(line.indexOf(" "), line.replace(/^#+\s*/, ""));
@@ -167,6 +181,7 @@ export function rankLink(url: string, title: string, review = false): number {
   )
     return -10;
   let score = 0;
+  if (/de-authenticat|revo(?:ke|cation)|uninstall|logout/.test(text)) return -10;
   if (
     /^(?:developers?|documentation|api docs|api documentation|developer documentation|guides|authentication|oauth|api reference)$/i.test(
       title.trim(),

@@ -3,8 +3,8 @@ import { checkedGuide } from "@/lib/checked-guide";
 import { savedDirectoryProvider } from "@/lib/directory-search";
 import { researchGuide, ProviderIdentityError } from "@/lib/research";
 import { readResearchInput } from "@/lib/research-request";
-import { listProviders, saveGuide } from "@/lib/store";
-import type { ResearchEvent } from "@/lib/types";
+import { listProviders, saveGuides } from "@/lib/store";
+import type { Guide, ResearchEvent } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -46,8 +46,8 @@ export async function POST(request: Request) {
   let scenario = "A server-side web app connecting external users' accounts";
   if (input.scenarioId) {
     const known = (matched ? [matched] : providers).flatMap(p => p.scenarios).find(s => s.versionId === savedId);
-    if (!known) return Response.json({ error: "Choose an available scenario or research this provider without one." }, { status: 400 });
-    scenario = known.label;
+    if (!known && !(input.refresh && !input.toolkit && input.scenarioId === "external-web")) return Response.json({ error: "Choose an available scenario or research this provider without one." }, { status: 400 });
+    if (known) scenario = known.label;
   }
   const q = quota();
   if (q.active >= 3 || q.runs >= Number(process.env.RESEARCH_HOURLY_LIMIT || 36)) {
@@ -69,11 +69,13 @@ export async function POST(request: Request) {
       };
       try {
         send({ type: "progress", message: "Starting live provider research." });
+        const alternatives: Guide[] = [];
         const researched = await researchGuide(input.query, scenario,
-          message => send({ type: "progress", message }), abort.signal, input.toolkit);
-        const guide = checkedGuide({ ...researched, toolkitSlug: input.toolkit?.slug });
-        if (input.scenarioId) guide.scenarioId = input.scenarioId;
-        await saveGuide(guide);
+          message => send({ type: "progress", message }), abort.signal, input.toolkit, alternatives);
+        if (!input.toolkit && input.scenarioId) researched.scenarioId = input.scenarioId;
+        const versions = [researched, ...alternatives].map(guide => checkedGuide(guide));
+        const guide = versions.find(g => g.scenarioId === input.scenarioId) ?? versions[0];
+        await saveGuides(versions);
         send({ type: "complete", message: guide.status === "partial" ? "Saved findings and open questions." : "Guide ready.", versionId: guide.versionId });
       } catch (error) {
         console.error("Research failed:", error instanceof Error ? error.name : "Error");

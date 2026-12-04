@@ -43,6 +43,7 @@ export function composeDirectoryGuide(
   facts: Fact[],
   requestedScenario: string,
   checkedAt: string,
+  launchRoute: "external-web" | "own-pilot" | "own-commercial" = "external-web",
 ): Guide {
   const methods = target.oauthMethods;
   const path =
@@ -52,7 +53,7 @@ export function composeDirectoryGuide(
     ["OAUTH2", "OAUTH1", "DCR_OAUTH", "S2S_OAUTH2"].find((m) =>
       methods.includes(m),
     );
-  const managed = !!path && target.managedMethods.includes(path);
+  const managed = launchRoute === "external-web" && !!path && target.managedMethods.includes(path);
   const mismatch =
     !!docs.page &&
     (docs.page.managed !== (target.mode === "managed") ||
@@ -181,7 +182,11 @@ export function composeDirectoryGuide(
     perUser && !permission && !providerRegistration
       ? providerSource("authorization")
       : undefined;
-  const review = !managed && perUser ? providerSource("review") : undefined;
+  const admin = perUser ? providerSource("admin") : undefined;
+  const reviewKind = launchRoute === "own-pilot" ? "pilot" : launchRoute === "own-commercial" ? "commercial" : "review";
+  const review = !managed && perUser
+    ? providerSource(reviewKind)
+    : undefined;
   const waitFact = facts.find((f) => f.kind === "wait");
   const timedReview =
     review &&
@@ -436,14 +441,25 @@ export function composeDirectoryGuide(
       evidence: documented(setup),
     });
   }
-  const approvalUnknown =
-    "Whether the provider requires review, customer-admin consent or separate marketplace approval for your distribution and permissions remains unconfirmed.";
-  steps.push({
+  const approvalUnknown = managed
+    ? "Ask the customer workspace administrator: can a test user install the managed app with the requested permissions?"
+    : "Ask the provider's app review team: which approval applies to our permissions and distribution route, and who submits it?";
+  if (admin) steps.push({
+    id: "workspace-approval", phase: "Customer launch", owner: "Workspace admin",
+    title: "Check the customer workspace’s install policy",
+    action: admin.excerpt + " Ask the customer admin to check the intended app and permissions.",
+    doneWhen: "A customer admin confirms the app is allowed or approves the installation request.",
+    blocker: "Give the admin the app identity and the permissions requested on the consent screen.",
+    evidence: documented(admin),
+  });
+  if (!managed || !admin) steps.push({
     id: "launch",
     phase: "Customer launch",
     owner: "Developer",
-    title: "Confirm customer launch requirements",
-    action:
+    title: managed ? "Confirm the managed app can be installed" : "Check the approval path for this release",
+    action: review ? facts.find(f => f.kind === reviewKind)!.excerpt : managed
+      ? "Composio supplies the registration. Confirm the managed configuration covers your feature, then ask the customer workspace owner to try an installation."
+      :
       "Give " +
       name +
       " developer support your exact permissions, account type and distribution route. Ask which approvals apply, who submits them, what evidence to prepare and the current review window.",
@@ -451,10 +467,10 @@ export function composeDirectoryGuide(
       "You have a provider policy or written answer covering this distribution route, and an owner for every required approval.",
     blocker:
       "Keep internal testing separate from customer rollout while the provider or customer administrator confirms eligibility.",
-    evidence: review ? documented(review) : unknown(approvalUnknown),
+    evidence: review ? documented(review) : managed && modelSource ? documented(modelSource) : unknown(approvalUnknown),
   });
   const unknowns = [
-    approvalUnknown,
+    ...(!review && !(managed && admin) ? [approvalUnknown] : []),
     ...(timedReview
       ? []
       : [
@@ -494,9 +510,11 @@ export function composeDirectoryGuide(
     provider: name,
     toolkitSlug: target.slug,
     domain: site || "docs.composio.dev",
-    scenarioId: "external-web",
+    scenarioId: launchRoute,
     scenario:
-      requestedScenario ||
+      (launchRoute === "own-pilot" ? "Your app · Customer pilot" :
+       launchRoute === "own-commercial" ? "Your app · Commercial distribution" :
+       managed ? "Composio-managed app · Customer installation" : requestedScenario) ||
       "A server-side web app connecting external users’ accounts",
     checkedAt,
     status: "partial",
@@ -537,9 +555,9 @@ export function composeDirectoryGuide(
                 : "Custom setup · provider registration required"
               : "Specialized setup · administrator or server operator may be needed",
           ),
-    effort: !perUser
+    effort: !perUser || !docs.page || !operation || (!managed && !providerRegistration && !setup)
       ? unknown(
-          "Confirm the supported account and registration flow before estimating effort.",
+          "First-test effort is unconfirmed. Ask the app owner to confirm the registration path and a permitted test operation.",
         )
       : estimate(
           managed
@@ -554,7 +572,8 @@ export function composeDirectoryGuide(
             timedReview.excerpt,
         }
       : unknown(
-          "Approval and admin wait time are unknown for your distribution route.",
+          managed ? "Composio supplies the registration. Ask the customer admin whether installation needs approval and when they can review it."
+          : "Provider review: ask the review team for the turnaround for this distribution route. Customer admin: confirm the install policy and expected response separately.",
         ),
   };
 }
@@ -565,6 +584,7 @@ export async function researchDirectoryGuide(
   onProgress: (s: string) => void,
   signal: AbortSignal,
   checkedAt: string,
+  alternatives?: Guide[],
 ) {
   if (
     !/^[a-z0-9_-]{1,110}$/.test(target.slug) ||
@@ -596,5 +616,12 @@ export async function researchDirectoryGuide(
   onProgress(
     "Checking source attribution, authentication method and the steps that need a developer.",
   );
-  return composeDirectoryGuide(target, docs, site, facts, scenario, checkedAt);
+  const guide = composeDirectoryGuide(target, docs, site, facts, scenario, checkedAt);
+  if (guide.steps.some(s => s.id === "authorize") && (docs.page?.setup || facts.some(f => f.kind === "registration"))) {
+    for (const [kind, route] of [["pilot", "own-pilot"], ["commercial", "own-commercial"]] as const) {
+      if (facts.some(f => f.kind === kind))
+        alternatives?.push(composeDirectoryGuide(target, docs, site, facts, scenario, checkedAt, route));
+    }
+  }
+  return guide;
 }

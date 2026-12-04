@@ -39,6 +39,10 @@ export function catalog(stored: Guide[], query = ""): ProviderResult[] {
     }
   }
   const needle = forLookup(query);
+  for (const group of groups.values()) {
+    if (group.origin === "research") group.scenarios.sort((a,b) =>
+      Number(b.id === "external-web") - Number(a.id === "external-web") || a.label.localeCompare(b.label));
+  }
   return Array.from(groups.values()).filter(provider =>
     [provider.name, provider.domain, provider.slug].some(value => forLookup(value).includes(needle))
   );

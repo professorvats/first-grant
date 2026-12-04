@@ -45,6 +45,7 @@ export interface Guide {
   checkedAt: string;
   origin: "library" | "research";
   researchMethod?: "extractive" | "model-reviewed";
+  researchEntry?: string;
   status: "ready" | "partial";
   unknowns: string[];
 }

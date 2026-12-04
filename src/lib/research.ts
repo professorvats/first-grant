@@ -4,6 +4,7 @@ import { researchDirectoryGuide } from "./research/directory-guide";
 import { resolveProvider, gatherDocs } from "./research/discovery";
 import { collectEvidence } from "./research/evidence";
 import { deriveGuide } from "./research/extractive";
+import { checkRegistrationEntry } from "./research/registration-check";
 import { refineGuide } from "./research/model";
 
 export { ProviderIdentityError } from "./research/discovery";
@@ -53,14 +54,15 @@ export async function researchGuide(
       facts.length +
       " evidence passages against the retrieved pages.",
   );
-  const guide = deriveGuide(identity, scenario, facts, checkedAt);
+  let guide = deriveGuide(identity, scenario, facts, checkedAt);
   try {
-    return await refineGuide(guide, onProgress, budget);
+    guide = await refineGuide(guide, onProgress, budget);
   } catch {
     abort.throwIfAborted();
     onProgress(
       "The research window ended. Preserving the evidence collected so far.",
     );
-    return guide;
   }
+  abort.throwIfAborted();
+  return checkRegistrationEntry(guide, pages, identity.site, budget, onProgress);
 }

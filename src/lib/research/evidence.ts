@@ -28,31 +28,44 @@ const rules: Rule[] = [
   {
     kind: "registration",
     content:
-      /(?:creat(?:e|ing)|register(?:ing)?|set up|configur(?:e|ing))\s+(?:(?:an?|your|their|the|new|public|third.party|external|OAuth|2\.0|web|client)\s+){0,6}(?:applications?|apps?|clients?)\b|(?:apps|applications) can be (?:created|registered)|(?:developer console|developer portal).{0,45}(?:register|create new app)/i,
+      /(?:creat(?:e|ing)|register(?:ing)?|set up|configur(?:e|ing)|manage)\s+(?:(?:an?|your|their|the|new|public|third.party|external|OAuth|2\.0|web|client)\s+){0,6}(?:applications?|apps?|clients?)\b|(?:apps|applications) can be (?:created|registered)|(?:developer console|developer portal).{0,45}(?:register|create new app)/i,
     prefer:
       /developer (console|portal)|click|navigate|dashboard|settings|visit|open/i,
   },
   {
     kind: "redirect",
-    content: /redirect (?:uri|url)|callback (?:uri|url)/i,
-    prefer: /must|match|add|specify|register|enter|configure/i,
+    content: /redirect[ _-](?:uri|url)|callback[ _-](?:uri|url|address)/i,
+    prefer: /\b(?:must|matches|match|add|specify|register|enter|configure)\b/i,
   },
   {
     kind: "permissions",
     content: /\bscopes?\b/i,
-    prefer: /permission|access|request|select|least/i,
+    context: /(?:request(?:ed|ing)?|select|choose|permission)[^.!?]{0,55}\bscopes?\b|\bscopes?\b[^.!?]{0,80}\b(?:grants?|permissions?|requested|required|needs|delimited)\b/i,
+    prefer: /least|hierarchical|request only|only need specific|requested scopes|permissions your app needs/i,
+  },
+  {
+    kind: "pkce",
+    content:
+      /\b(?:PKCE|proof key for code exchange)\b[^.!?]{0,60}\b(?:required|recommended|mandatory)\b|\b(?:must use|should use|recommend(?:s|ed)?|requires?)\b[^.!?]{0,65}\b(?:PKCE|proof key for code exchange)\b/i,
+    prefer: /required for|recommend.{0,35}(?:new|web|PKCE)|must use/i,
   },
   {
     kind: "consent",
     content:
-      /authoriz(?:e|ation) (?:url|endpoint|page|screen|request)|(?:user|users|resource owner).{0,70}(?:consent|grant|authoriz)/i,
-    prefer: /user|consent|redirect/i,
+      /\busers? (?:can |will |must |may |then |choose to )*(?:approv|authoriz|grant |consent|reviews? (?:the |your )?(?:requested )?permissions)|(?:redirect|send|prompt|ask)(?:s|ed)? (?:the |your )?(?:end )?users? [^.!?]{0,110}(?:authoriz|consent|permission|approv)|(?:authorization|consent) (?:endpoint|screen|page|dialog)[^.!?]{0,100}(?:user|approv|consent|redirect)/i,
+    prefer: /authorization (?:page|endpoint)|grant permissions?|consent screen|redirects? the user/i,
+  },
+  {
+    kind: "exchange",
+    content:
+      /exchang(?:e|es|ed|ing) (?:the |an? |your |this )?(?:authorization |auth )?code (?:for|to (?:get|obtain)) (?:(?:an? |the )?token\b|[^.!?]{0,55}\baccess (?:and refresh )?tokens?)|(?:authorization code|\bcode\b)[^.!?]{0,120}exchang(?:e|ed) (?:it )?for (?:an? |the )?(?:access )?token/i,
+    prefer: /token endpoint|POST request|token URL|oauth\/token/i,
   },
   {
     kind: "test",
     content:
-      /test (?:user|workspace|account|mode|organization)|development (?:mode|status)|sandbox|exchange.{0,45}(?:authorization|auth) code/i,
-    prefer: /oauth|user|app|token/i,
+      /(?:access.token|bearer token|authorization header)[^.!?]{0,120}(?:API calls?|(?:API|resource) requests?|when making requests|call the API)|(?:make|send|authenticate) [^.!?]{0,50}(?:API )?requests?[^.!?]{0,90}(?:access.token|bearer token|authorization header)|(?:list|check|retrieve) [^.!?]{0,45}scopes[^.!?]{0,60}(?:access token|bearer token)/i,
+    prefer: /https:\/\/|Authorization(?: header|: Bearer)|on the user.s behalf/i,
   },
   {
     kind: "review",
@@ -70,6 +83,9 @@ const rules: Rule[] = [
   },
 ];
 
+// A device, native or machine-to-machine sub-guide can sit inside the same OAuth page.
+const differentFlow = /device (?:authorization|code|grant|flow|login)|QR[- ]code|native (?:app|client)|(?:mobile|desktop) (?:app|client)|client.credentials (?:grant|flow)|implicit (?:grant|flow)|custom URL schemes|loopback address|out.of.band authentication|game launch/i;
+
 export type Fact = Source & { kind: string };
 function pieces(block: string) {
   if (block.length <= 320) return [block];
@@ -86,11 +102,12 @@ export function collectEvidence(pages: Doc[], checkedAt: string): Fact[] {
       ) && !/(sign in|not found|access denied|404)/i.test(page.title),
   );
   const facts: Fact[] = [];
-  const used = new Set<string>();
+  const sourceIds = new Map<string, string>();
   for (const rule of rules) {
     const choices: {
       page: Doc;
       heading: string;
+      anchor?: string;
       text: string;
       score: number;
     }[] = [];
@@ -100,18 +117,27 @@ export function collectEvidence(pages: Doc[], checkedAt: string): Fact[] {
       if (!/oauth|authoriz|authenticat|developer|api|app/i.test(pageContext))
         continue;
       for (const block of page.blocks) {
+        const section = page.title + " / " + (block.sectionPath ?? block.heading);
+        if (/table of contents/i.test(section) || differentFlow.test(section)) continue;
         for (const sentence of pieces(block.text)) {
           const text = clean(sentence);
           if (
             text.length > 750 ||
             text.length < 28 ||
-            used.has(text) ||
             /\{\s*"|[<>{}]{2}|^(?:curl |https?:|GET |POST |OAuth Reference)/i.test(
               text,
             )
           )
             continue;
-          if (!rule.content.test(text)) continue;
+          if (!rule.content.test(text) || differentFlow.test(text)) continue;
+          if (
+            rule.kind === "test" &&
+            /refresh(?:ing)? (?:expired )?(?:access )?tokens?|token expir(?:y|ation)/i.test(section)
+          ) continue;
+          if (
+            rule.kind === "pkce" &&
+            /(?:PKCE|proof key)[^.!?]{0,50}(?:not (?:required|supported|recommended)|unsupported)|(?:do not|cannot|does not|never) (?:require|use|support|recommend) PKCE/i.test(text)
+          ) continue;
           if (
             rule.kind === "wait" &&
             /(?:days?|weeks?|hours?) (?:in which )?to (?:apply|submit|reapply|respond|file)|(?:apply|submit|reapply) within|before (?:your|the) .{0,35}(?:expires?|deadline)|must .{0,30}within/i.test(
@@ -187,7 +213,7 @@ export function collectEvidence(pages: Doc[], checkedAt: string): Fact[] {
             rule.kind !== "wait"
           )
             score--;
-          choices.push({ page, heading: block.heading, text, score });
+          choices.push({ page, heading: block.heading, anchor: block.anchor, text, score });
         }
       }
     }
@@ -195,12 +221,17 @@ export function collectEvidence(pages: Doc[], checkedAt: string): Fact[] {
       (a, b) => b.score - a.score || a.text.length - b.text.length,
     )[0];
     if (best) {
-      used.add(best.text);
+      const citation = new URL(best.page.url);
+      if (best.anchor) citation.hash = best.anchor;
+      // The same passage can support multiple instructions. Give it one citation.
+      const key = JSON.stringify([citation.href, best.heading, best.text]);
+      const id = sourceIds.get(key) ?? "src-" + (sourceIds.size + 1);
+      sourceIds.set(key, id);
       facts.push({
-        id: "src-" + (facts.length + 1),
+        id,
         kind: rule.kind,
         title: best.page.title,
-        url: best.page.url,
+        url: citation.href,
         section: best.heading,
         excerpt:
           best.text.length > 420 ? best.text.slice(0, 417) + "…" : best.text,

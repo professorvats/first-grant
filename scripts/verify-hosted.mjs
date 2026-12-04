@@ -158,6 +158,7 @@ async function checkProgress(page, completed, total) {
 }
 
 async function checkFreshBoard(page, steps) {
+  const verified = steps.filter(step => step.verifiedByResearch === true);
   const board = page.getByRole("region", {name: "Task board", exact: true});
   await expect(board).toBeVisible();
   const statusPicker = board.getByRole("group", {name: "Task status"});
@@ -165,10 +166,74 @@ async function checkFreshBoard(page, steps) {
   for (const [status, label] of Object.entries(statusLabel)) {
     if (usesPicker) await statusPicker.getByRole("button", {name: new RegExp("^" + label)}).click();
     await expect(boardColumn(page, status)).toHaveAccessibleName(label);
-    await expect(boardColumn(page, status).getByRole("button", {name: /^Open /})).toHaveCount(status === "todo" ? steps.length : 0);
+    await expect(boardColumn(page, status).getByRole("button", {name: /^Open /})).toHaveCount(status === "todo" ? steps.length - verified.length : status === "done" ? verified.length : 0);
   }
   if (usesPicker) await statusPicker.getByRole("button", {name: /^To do/}).click();
-  await checkProgress(page, 0, steps.length);
+  await checkProgress(page, verified.length, steps.length);
+  for (const step of verified) {
+    await expect(page.getByRole("button", {name: "Drag " + step.title, exact: true})).toHaveCount(0);
+    await expect(page.getByRole("combobox", {name: "Move " + step.title, exact: true})).toHaveCount(0);
+  }
+}
+
+async function checkLinearVerification(page, base, guide) {
+  const [prepare, register] = guide.steps;
+  const tasks = () => page.getByRole("tab", {name: "Tasks", exact: true}).click();
+  const configure = () => page.getByRole("tab", {name: "Configuration", exact: true}).click();
+  const validate = () => page.getByRole("button", {name: "Validate configuration", exact: true}).click();
+  const link = page.getByRole("link", {name: "Review in Linear", exact: true});
+  // The caller has validated the bundled example; its review link is available.
+  await tasks();
+  await checkProgress(page, 0, guide.steps.length);
+  await cardIn(page, "todo", prepare).click();
+  await page.getByRole("dialog").getByRole("button", {name: "Prepare configuration"}).click();
+  await page.getByLabel("Public homepage").fill("https://create.firstgrant.dev");
+  await page.getByLabel("OAuth callback URL").fill("https://create.firstgrant.dev/auth/callback");
+  await validate();
+  await expect(link).toBeVisible();
+  const ownLink = await link.getAttribute("href");
+  await tasks();
+  await expect(cardIn(page, "done", prepare)).toBeVisible();
+  await expect(cardIn(page, "todo", register)).toBeVisible();
+  await checkProgress(page, 1, guide.steps.length);
+
+  // Moving another task cannot persist a projected Done for the preparation.
+  await moveTask(page, register, "in-progress");
+  await page.reload();
+  await expect(cardIn(page, "done", prepare)).toBeVisible();
+  await configure();
+  await expect(link).toHaveAttribute("href", ownLink);
+  await page.getByLabel("OAuth callback URL").fill("");
+  await expect(link).toHaveCount(0);
+  await validate();
+  await expect(page.getByText(/complete HTTP or HTTPS URL/)).toBeVisible();
+  await tasks();
+  await expect(cardIn(page, "todo", prepare)).toBeVisible();
+  await expect(cardIn(page, "in-progress", register)).toBeVisible();
+
+  // Re-entering the exact checked callback restores the same verified draft.
+  await configure();
+  await page.getByLabel("OAuth callback URL").fill("https://create.firstgrant.dev/auth/callback");
+  await expect(link).toHaveAttribute("href", ownLink);
+  await tasks();
+  await expect(cardIn(page, "done", prepare)).toBeVisible();
+  const parallel = await page.context().newPage();
+  try {
+    await parallel.goto(base + "/?guide=" + guide.versionId);
+    await expect(cardIn(parallel, "todo", prepare)).toBeVisible();
+    await moveTask(parallel, prepare, "in-progress");
+    await expect(cardIn(page, "in-progress", prepare)).toBeVisible();
+    await parallel.goto(base + "/?guide=linear-public-v1");
+    await checkProgress(parallel, 0, guide.steps.length);
+  } finally { await parallel.close(); }
+  await configure();
+  await expect(link).toHaveAttribute("href", ownLink);
+  await page.getByRole("button", {name:"Use example details"}).click();
+  await validate();
+  await tasks();
+  await expect(cardIn(page, "in-progress", prepare)).toBeVisible();
+  await expect(cardIn(page, "in-progress", register)).toBeVisible();
+  await checkProgress(page, 0, guide.steps.length);
 }
 
 async function checkTaskDetails(page, status, step) {
@@ -310,7 +375,8 @@ try {
   assert.match(await (await fetch(base + "/?view=process")).text(), /The OAuth process/);
   if (process.argv.includes("--browser")) {
     browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {});
-    const page = await browser.newPage();
+    const context = await browser.newContext();
+    const page = await context.newPage();
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(base);
@@ -321,7 +387,7 @@ try {
     await page.waitForURL("**/?guide=notion-direct-v1");
     await page.getByRole("combobox", { name: "Your scenario" }).click();
     await page.getByRole("option", { name: /Marketplace/i }).click();
-    await page.waitForURL("**/?guide=notion-marketplace-v1");
+    await page.waitForURL("**/?guide=notion-marketplace-v2");
     await page.getByRole("tab", { name: /Sources & evidence/ }).click();
     await page.goBack();
     await page.waitForURL("**/?guide=notion-direct-v1");
@@ -342,6 +408,7 @@ try {
     const link = page.getByRole("link", { name: "Review in Linear" });
     await link.waitFor();
     assert.equal(new URL(await link.getAttribute("href")).hostname, "linear.app");
+    await checkLinearVerification(page, base, (await (await fetch(base + "/api/guides/linear-private-v1")).json()).guide);
     const {guide: notionGuide} = await (await fetch(base + "/api/guides/notion-direct-v1")).json();
     await checkBoardWorkflow(page, browser, base, notionGuide);
     assert.deepEqual(errors, []);
@@ -386,13 +453,22 @@ try {
     let output;
     if (browser) {
       const probe = await browser.newPage();
+      await probe.addInitScript(() => {
+        const originalFetch = window.fetch.bind(window);
+        window.fetch = async (...args) => {
+          const response = await originalFetch(...args);
+          if (new URL(response.url).pathname === "/api/research") {
+            window.__firstGrantResearchBody = response.clone().text();
+          }
+          return response;
+        };
+      });
       await probe.goto(base);
       const before = await probe.evaluate(() => window.__firstGrantDocument = crypto.randomUUID());
-      const pending = probe.waitForResponse(response => response.url() === base + "/api/research");
       await probe.getByRole("combobox", { name: "Search providers by name or website" }).fill(query);
       await probe.getByRole("option", {name:/Research/}).click();
-      output = await (await pending).text();
       await probe.waitForURL("**/?guide=*", {timeout:120000});
+      output = await probe.evaluate(() => window.__firstGrantResearchBody);
       await probe.getByRole("heading", {name:/Asana/}).first().waitFor();
       assert.equal(await probe.evaluate(() => window.__firstGrantDocument), before);
       await probe.close();
@@ -427,8 +503,17 @@ try {
       const { guide } = await (await fetch(base + "/api/guides/" + versionId)).json();
       assert.ok(guide.steps.length > 0);
       await checkFreshBoard(page, guide.steps);
-      await moveTask(page, guide.steps[0], "done");
-      await checkProgress(page, 1, guide.steps.length);
+      const verified = guide.steps.filter(step => step.verifiedByResearch);
+      assert.ok(verified.length, "Dropbox research should verify at least one public artifact");
+      await cardIn(page, "done", verified[0]).click();
+      const proof = page.getByRole("dialog").getByRole("region", {name:"Evidence"});
+      await expect(proof).toBeVisible();
+      await expect(proof).toContainText(verified[0].evidence.text);
+      await expect(proof.getByRole("button", {name:/View source/}).first()).toBeVisible();
+      await expect(page.getByRole("dialog").getByRole("button",{name:"Reopen task"})).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await moveTask(page, guide.steps.find(step => !step.verifiedByResearch), "done");
+      await checkProgress(page, verified.length + 1, guide.steps.length);
       const sharedUrl = await sharedGuideUrl(page, base);
       assert.equal(guide.toolkitSlug, "dropbox");
       assert.ok(guide.sources.some(source => new URL(source.url).hostname === "docs.composio.dev"));

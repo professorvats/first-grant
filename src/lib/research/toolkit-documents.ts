@@ -248,8 +248,8 @@ export async function providerPassages(
   }
   const facts = collectEvidence(pages, checkedAt).filter(
     (f) =>
-      /oauth|authoriz|permission|scope|app registration|register.{0,12}app/i.test(
-        f.title + " " + new URL(f.url).pathname,
+      /oauth|authoriz|authenticat|permission|scope|app registration|register.{0,12}app/i.test(
+        f.title + " " + f.section + " " + new URL(f.url).pathname,
       ) && !/sign in with|single.sign.on|provider login/i.test(f.title),
   );
   return { site, facts };

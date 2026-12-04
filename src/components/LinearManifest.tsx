@@ -1,8 +1,17 @@
 "use client";
 
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ArrowUpRight, Check, FileJson2 } from "lucide-react";
 import type { Distribution, RegistrationFields } from "../data/linear-manifest";
+import {
+  draftSignature,
+  exampleLinearFields,
+  isExampleDraft,
+  linearOverrideKey,
+  readLinearDraft,
+  saveLinearDraft,
+} from "../lib/linear-draft-progress";
+import { readProgressSnapshot } from "../lib/task-progress";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -20,12 +29,6 @@ const empty: RegistrationFields = {
   developer: "",
   homepage: "",
   callback: "",
-};
-const sample: RegistrationFields = {
-  appName: "Acme Assistant",
-  developer: "Acme",
-  homepage: "https://example.org",
-  callback: "https://example.org/oauth/linear/callback",
 };
 const fields: {
   key: keyof RegistrationFields;
@@ -60,9 +63,11 @@ const fields: {
 ];
 
 export default function LinearManifest({
-  distribution = "private",
+  distribution,
+  versionId,
 }: {
-  distribution?: Distribution;
+  distribution: Distribution;
+  versionId: string;
 }) {
   const id = useId();
   const [values, setValues] = useState<RegistrationFields>(empty);
@@ -76,44 +81,67 @@ export default function LinearManifest({
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const request = useRef(0);
+  const signature = draftSignature(values);
   const valid =
-    outcome?.validatedFrom === values && outcome?.distribution === distribution;
-  const draftKey = "first-grant:linear-manifest:" + distribution;
-
+    outcome &&
+    draftSignature(outcome.validatedFrom) === signature &&
+    outcome.distribution === distribution;
   useEffect(() => {
-    try {
-      const saved = JSON.parse(sessionStorage.getItem(draftKey) || "null");
-      if (
-        saved &&
-        fields.every((field) => typeof saved[field.key] === "string")
-      ) {
-        setValues({
-          appName: saved.appName,
-          developer: saved.developer,
-          homepage: saved.homepage,
-          callback: saved.callback,
-        });
-      }
-    } catch {
-      /* Fields remain editable when the browser cannot restore a draft. */
-    }
-  }, [draftKey]);
+    const draft = readLinearDraft(versionId);
+    setValues(draft.fields);
+    return () => {
+      request.current++;
+    };
+  }, [versionId]);
+
+  // Rebuild the provider URL from schema-checked fields; never trust a stored redirect.
+  useEffect(() => {
+    const draft = readLinearDraft(versionId);
+    if (valid || draft.receipt?.signature !== signature) return;
+    let active = true;
+    void import("../data/linear-manifest")
+      .then(({ buildManifest, validateManifest, linearReviewUrl }) => {
+        if (!active) return;
+        const manifest = buildManifest(values, distribution);
+        if (validateManifest(manifest)) {
+          setOutcome({
+            validatedFrom: values,
+            distribution,
+            url: linearReviewUrl(manifest),
+          });
+        } else {
+          saveLinearDraft(versionId, { fields: values });
+        }
+      })
+      .catch(() => {
+        if (active) {
+          saveLinearDraft(versionId, { fields: values });
+          setErrorMessage(
+            "The review link could not be restored. Validate the draft again.",
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [versionId, distribution, signature, valid, values]);
 
   function edit(next: RegistrationFields) {
+    request.current++;
     setValues(next);
-    try {
-      sessionStorage.setItem(draftKey, JSON.stringify(next));
-    } catch {
-      /* Keep the draft in memory. */
-    }
+    const { receipt } = readLinearDraft(versionId);
+    saveLinearDraft(versionId, { fields: next, receipt });
     setErrors({});
     setErrorMessage("");
-    setOutcome(null);
+    if (draftSignature(next) !== signature) setOutcome(null);
   }
 
   async function check(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
+    const currentRequest = ++request.current;
+    const manualRevision = readProgressSnapshot(linearOverrideKey(versionId));
     setBusy(true);
     setErrorMessage("");
     try {
@@ -123,15 +151,26 @@ export default function LinearManifest({
         linearReviewUrl,
         registrationErrors,
       } = await import("../data/linear-manifest");
+      if (currentRequest !== request.current) return;
       const manifest = buildManifest(values, distribution);
       if (validateManifest(manifest)) {
+        const url = linearReviewUrl(manifest);
+        saveLinearDraft(versionId, {
+          fields: values,
+          receipt: { signature, manualRevision },
+        });
         setErrors({});
         setOutcome({
           validatedFrom: values,
           distribution,
-          url: linearReviewUrl(manifest),
+          url,
         });
       } else {
+        const previous = readLinearDraft(versionId).receipt;
+        saveLinearDraft(versionId, {
+          fields: values,
+          receipt: previous?.signature === signature ? undefined : previous,
+        });
         const problems = registrationErrors(validateManifest.errors);
         setErrors(problems);
         setOutcome(null);
@@ -146,11 +185,12 @@ export default function LinearManifest({
           );
       }
     } catch {
+      if (currentRequest !== request.current) return;
       setErrorMessage(
         "The schema checker could not load. Retry when your connection is available.",
       );
     } finally {
-      setBusy(false);
+      if (currentRequest === request.current) setBusy(false);
     }
   }
 
@@ -214,7 +254,7 @@ export default function LinearManifest({
               size="sm"
               variant="ghost"
               disabled={busy}
-              onClick={() => edit({ ...sample })}
+              onClick={() => edit({ ...exampleLinearFields })}
             >
               Use example details
             </Button>
@@ -225,7 +265,9 @@ export default function LinearManifest({
               <div className={styles.success}>
                 <span>
                   <Check size={15} aria-hidden="true" />
-                  Schema check passed
+                  {isExampleDraft(values)
+                    ? "Example passed. Enter your app details to complete preparation."
+                    : "Schema check passed"}
                 </span>
                 <Button asChild variant="outline" size="sm">
                   <a

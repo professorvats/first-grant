@@ -1,7 +1,17 @@
+import {
+  draftSignature,
+  exampleLinearFields,
+  hasLinearPreparation,
+  linearOverrideKey,
+  overrideLinearPreparation,
+  saveLinearDraft,
+} from "../src/lib/linear-draft-progress";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   initialTaskGroup,
+  moveManualTask,
+  projectCompletion,
   moveTask,
   readProgressSnapshot,
   readTaskStatuses,
@@ -224,6 +234,89 @@ test("blocked storage keeps moves for this visit and storage events refresh just
     assert.equal(notifications, 2);
   } finally {
     stop();
+    if (oldWindow) Object.defineProperty(globalThis, "window", oldWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
+
+test("projected completions keep server evidence fixed and independent of human progress", () => {
+  const manual = readTaskStatuses(
+    '{"version":3,"order":["register","verified","prepare"],"inProgress":["register"]}',
+    ["prepare", "verified", "register"],
+  );
+  const fixed = new Set(["verified"]);
+  const active = projectCompletion(manual, fixed, true);
+  assert.equal(active.get("verified"), "done");
+  assert.equal(active.get("prepare"), "done");
+  assert.equal(active.get("register"), "in-progress");
+  assert.equal(
+    moveManualTask(manual, fixed, true, "verified", "todo"),
+    undefined,
+  );
+  const human = moveManualTask(manual, fixed, true, "register", "done");
+  assert.ok(human);
+  assert.equal(human.get("verified"), "todo");
+  assert.equal(human.get("prepare"), "todo");
+  assert.equal(human.get("register"), "done");
+  assert.deepEqual(
+    [...projectCompletion(human, fixed, false).values()],
+    ["done", "todo", "done"],
+  );
+});
+
+test("Linear credit requires the checked current seed draft, belongs to this tab, and respects a newer manual move", () => {
+  const memory = () => {
+    const store = new Map<string, string>();
+    return {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    };
+  };
+  const storage = memory();
+  const current = new EventTarget();
+  const oldWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const tab = Object.assign(current, {
+    sessionStorage: memory(),
+    localStorage: storage,
+  });
+  Object.defineProperty(globalThis, "window", {
+    value: tab,
+    configurable: true,
+  });
+  try {
+    const version = "linear-private-v1";
+    // A developer can supply a real draft containing example.org. Only the exact bundled sample is illustrative.
+    const fields = { ...exampleLinearFields, appName: "Calendar Partner" };
+    const receipt = { signature: draftSignature(fields), manualRevision: null };
+    saveLinearDraft(version, { fields, receipt });
+    assert.equal(hasLinearPreparation(version), true);
+    assert.equal(hasLinearPreparation("linear-public-v1"), false);
+    assert.equal(hasLinearPreparation("generated-linear"), false);
+    saveLinearDraft(version, { fields: { ...fields, callback: "" }, receipt });
+    assert.equal(hasLinearPreparation(version), false);
+    saveLinearDraft(version, {
+      fields: { ...fields, appName: "  Calendar Partner " },
+      receipt,
+    });
+    assert.equal(hasLinearPreparation(version), true);
+    const originalSession = tab.sessionStorage;
+    tab.sessionStorage = memory();
+    assert.equal(hasLinearPreparation(version), false);
+    overrideLinearPreparation(version);
+    tab.sessionStorage = originalSession;
+    assert.equal(hasLinearPreparation(version), false);
+    saveLinearDraft(version, {
+      fields: exampleLinearFields,
+      receipt: {
+        signature: draftSignature(exampleLinearFields),
+        manualRevision: storage.getItem(linearOverrideKey(version)),
+      },
+    });
+    assert.equal(hasLinearPreparation(version), false);
+    assert.equal(storage.getItem(taskProgressKey(version)), null);
+  } finally {
     if (oldWindow) Object.defineProperty(globalThis, "window", oldWindow);
     else Reflect.deleteProperty(globalThis, "window");
   }

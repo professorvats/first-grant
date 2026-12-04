@@ -108,8 +108,49 @@ export function initialTaskGroup(
   return occupied.has("todo") || !occupied.size ? "todo" : "done";
 }
 
+export function projectCompletion(
+  manual: Map<string, TaskStatus>,
+  verified: ReadonlySet<string>,
+  linearPrepared: boolean,
+) {
+  const effective = new Map(manual);
+  for (const id of effective.keys()) {
+    if (verified.has(id) || (linearPrepared && id === "prepare"))
+      effective.set(id, "done");
+  }
+  return effective;
+}
+
+/** Save only the human's move and resulting order. Observed completions have separate evidence. */
+export function moveManualTask(
+  manual: Map<string, TaskStatus>,
+  verified: ReadonlySet<string>,
+  linearPrepared: boolean,
+  stepId: string,
+  destination: TaskStatus,
+  beforeId?: string | null,
+) {
+  if (verified.has(stepId)) return;
+  const effective = projectCompletion(manual, verified, linearPrepared);
+  const moved = moveTask(effective, stepId, destination, beforeId);
+  if (moved === effective) return;
+  const changedStatus = effective.get(stepId) !== destination;
+  return new Map(
+    [...moved.keys()].map((id) => [
+      id,
+      id === stepId && changedStatus ? destination : manual.get(id)!,
+    ]),
+  );
+}
+
 const sessionProgress = new Map<string, string>();
 const progressEvent = "first-grant:task-progress";
+
+export function notifyTaskProgress(key: string, destination?: TaskStatus) {
+  window.dispatchEvent(
+    new CustomEvent(progressEvent, { detail: { key, destination } }),
+  );
+}
 
 export function readProgressSnapshot(key: string): string | null {
   if (sessionProgress.has(key)) return sessionProgress.get(key)!;
@@ -137,9 +178,7 @@ export function saveProgressSnapshot(
     sessionProgress.set(key, raw);
     persistent = false;
   }
-  window.dispatchEvent(
-    new CustomEvent(progressEvent, { detail: { key, destination } }),
-  );
+  notifyTaskProgress(key, destination);
   return persistent;
 }
 

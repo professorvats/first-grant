@@ -15,7 +15,7 @@ const shape = z.object({
   summary: text, difficulty: finding, effort: finding, wait: finding, nextAction: text,
   steps: z.array(z.object({
     id: text, title: text, phase: z.enum(["First test","Customer launch","Marketplace listing"]),
-    owner: z.enum(["Developer","Agent","Provider","Workspace admin"]), action: text,
+    owner: z.enum(["Developer","Agent","Provider","Workspace admin"]), verifiedByResearch: z.literal(true).optional(), action: text,
     doneWhen: text, blocker: text, evidence: finding,
   })).max(50),
   sources: z.array(z.object({
@@ -35,6 +35,21 @@ export function checkedGuide(value: unknown): Guide {
     if (fact.sourceIds.some(id => !ids.has(id))) throw new Error("A source is missing from the evidence record.");
     if ((fact.kind === "documented" || fact.kind === "tested") && !fact.sourceIds.length) {
       throw new Error("Evidence is missing for a provider claim.");
+    }
+  }
+  for (const step of guide.steps) {
+    if (!step.verifiedByResearch) continue;
+    const proof = guide.sources.some(source => {
+      if (source.checkedAt !== guide.checkedAt || !step.evidence.sourceIds.includes(source.id)) return false;
+      if (step.id === "locate-registration") {
+        return step.evidence.kind === "tested" && source.id === "registration-check";
+      }
+      return step.id === "select-test-operation" && step.evidence.kind === "documented" &&
+        !!guide.toolkitSlug && source.id === "operation" &&
+        source.url === "https://docs.composio.dev/toolkits/" + guide.toolkitSlug;
+    });
+    if (guide.origin !== "research" || step.owner !== "Agent" || !proof) {
+      throw new Error("Verified task needs a matching observation from this research run.");
     }
   }
   return guide;

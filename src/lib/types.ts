@@ -20,6 +20,7 @@ export interface Step {
   title: string;
   phase: "First test" | "Customer launch" | "Marketplace listing";
   owner: "Developer" | "Agent" | "Provider" | "Workspace admin";
+  verifiedByResearch?: true;
   action: string;
   doneWhen: string;
   blocker: string;

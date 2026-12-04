@@ -74,13 +74,20 @@ export function LiftedTask({ step }: { step: Step }) {
 function TaskCard({
   step,
   status,
+  verified,
   insert,
   onOpen,
   onMove,
-}: CardActions & { step: Step; status: TaskStatus; insert: boolean }) {
+}: CardActions & {
+  step: Step;
+  status: TaskStatus;
+  verified: boolean;
+  insert: boolean;
+}) {
   // Geometry stays stable while the insertion line marks the new position.
   const drag = useSortable({
     id: taskId(step.id),
+    disabled: { draggable: verified, droppable: false },
     data: { type: "task", stepId: step.id, status },
   });
   return (
@@ -90,9 +97,11 @@ function TaskCard({
       )}
       <Card
         className={styles.card}
+        style={verified ? { cursor: "default" } : undefined}
         data-lifted={drag.isDragging || undefined}
         onPointerDown={(event) => {
           if (
+            !verified &&
             event.pointerType === "mouse" &&
             !(event.target as Element).closest(
               "[data-task-grip],[role=combobox]",
@@ -102,20 +111,27 @@ function TaskCard({
           }
         }}
       >
-        <Button
-          ref={drag.setActivatorNodeRef}
-          variant="ghost"
-          size="icon-sm"
-          type="button"
-          {...drag.attributes}
-          {...drag.listeners}
-          data-task-grip
-          className={styles.grip}
-          aria-label={"Drag " + step.title}
-          title="Drag to reorder or change status"
-        >
-          <GripVertical aria-hidden="true" />
-        </Button>
+        {verified ? (
+          <Check
+            aria-hidden="true"
+            className="mx-auto mt-1.5 size-4 text-primary"
+          />
+        ) : (
+          <Button
+            ref={drag.setActivatorNodeRef}
+            variant="ghost"
+            size="icon-sm"
+            type="button"
+            {...drag.attributes}
+            {...drag.listeners}
+            data-task-grip
+            className={styles.grip}
+            aria-label={"Drag " + step.title}
+            title="Drag to reorder or change status"
+          >
+            <GripVertical aria-hidden="true" />
+          </Button>
+        )}
         <Button
           type="button"
           variant="link"
@@ -128,25 +144,29 @@ function TaskCard({
         </Button>
         <div className={styles.cardFooter}>
           <Owner step={step} />
-          <Select
-            value={status}
-            onValueChange={(value) => onMove(step, value as TaskStatus)}
-          >
-            <SelectTrigger
-              size="sm"
-              aria-label={"Move " + step.title}
-              className={styles.move}
+          {verified ? (
+            <span className={styles.owner}>Verified</span>
+          ) : (
+            <Select
+              value={status}
+              onValueChange={(value) => onMove(step, value as TaskStatus)}
             >
-              <span>Move</span>
-            </SelectTrigger>
-            <SelectContent position="popper" align="end">
-              {taskStatuses.map((s) => (
-                <SelectItem key={s} value={s}>
-                  {statusLabels[s]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+              <SelectTrigger
+                size="sm"
+                aria-label={"Move " + step.title}
+                className={styles.move}
+              >
+                <span>Move</span>
+              </SelectTrigger>
+              <SelectContent position="popper" align="end">
+                {taskStatuses.map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {statusLabels[s]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
         </div>
       </Card>
     </li>
@@ -190,6 +210,7 @@ export function StatusTab({
 export function TaskLane({
   status,
   steps,
+  verified,
   selected,
   dragging,
   insertion,
@@ -198,6 +219,7 @@ export function TaskLane({
 }: CardActions & {
   status: TaskStatus;
   steps: Step[];
+  verified: ReadonlySet<string>;
   selected: boolean;
   dragging: boolean;
   insertion: Insertion | null;
@@ -234,6 +256,7 @@ export function TaskLane({
               <TaskCard
                 key={step.id}
                 step={step}
+                verified={verified.has(step.id)}
                 status={status}
                 insert={targeted && insertion.before === step.id}
                 onOpen={onOpen}

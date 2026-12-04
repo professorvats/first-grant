@@ -1,0 +1,214 @@
+{
+  "versionId": "drive-whole-v1",
+  "provider": "Google Drive",
+  "slug": "google-drive",
+  "domain": "drive.google.com",
+  "scenarioId": "whole-drive",
+  "scenario": "Read the whole Drive",
+  "summary": "Search every file a customer can read from a server-side agent. Broad read access changes the launch schedule.",
+  "difficulty": {
+    "text": "High · Restricted permission and an independent assessment.",
+    "kind": "documented",
+    "sourceIds": [
+      "scopes",
+      "restricted"
+    ]
+  },
+  "effort": {
+    "text": "1–2 working days to prepare a review packet if the feature and callback already work. Assessment remediation is additional.",
+    "kind": "estimate",
+    "sourceIds": []
+  },
+  "wait": {
+    "text": "About 6 weeks for restricted-scope verification. Google gives an estimate. Confirm assessor scheduling separately.",
+    "kind": "documented",
+    "sourceIds": [
+      "timing",
+      "restricted"
+    ]
+  },
+  "nextAction": "Write down why this feature needs access to files the customer has never selected.",
+  "steps": [
+    {
+      "id": "choose-scope",
+      "phase": "First test",
+      "owner": "Developer",
+      "title": "Justify whole-Drive access",
+      "action": "Describe the feature that searches across a customer's entire Drive. Document why asking users to choose specific files would prevent that feature. Configure https://www.googleapis.com/auth/drive.readonly in the app and in Google Auth Platform.",
+      "doneWhen": "You can demonstrate the cross-file feature that requires restricted access.",
+      "blocker": "If users can select their files first, switch to the selected-files guide and remove whole-Drive access.",
+      "evidence": {
+        "text": "Google classifies drive.readonly as restricted even though it is read-only.",
+        "kind": "documented",
+        "sourceIds": [
+          "scopes"
+        ]
+      }
+    },
+    {
+      "id": "register",
+      "phase": "First test",
+      "owner": "Developer",
+      "title": "Register a web client",
+      "action": "In Google Cloud, select your development project and enable the Drive API. Open Google Auth Platform, set up branding and the External audience, and add a test user. Under Clients, create a Web application and enter the exact callback URL your server handles.",
+      "doneWhen": "You have a client ID, a registered callback, and a test account in the intended Cloud project.",
+      "blocker": "If the console asks you to sign in or you cannot edit the project, ask its owner for access. For a redirect mismatch, compare the scheme, host, path, and trailing slash.",
+      "evidence": {
+        "text": "Google configures the audience, data access and web client separately.",
+        "kind": "documented",
+        "sourceIds": [
+          "console",
+          "consent",
+          "web-client"
+        ]
+      }
+    },
+    {
+      "id": "test-file",
+      "phase": "First test",
+      "owner": "Developer",
+      "title": "Read a file through the test grant",
+      "action": "Authorize your test account, exchange the returned code on your server, and retrieve metadata for a known test file using files.get.",
+      "doneWhen": "The returned file ID and name match your test document.",
+      "blocker": "Check that the test user can open the target file and that the granted scope matches the configured request.",
+      "evidence": {
+        "text": "We fetched Google's live discovery document and found drive.readonly under files.get. An authenticated file read is still for you to test.",
+        "kind": "tested",
+        "sourceIds": [
+          "discovery"
+        ]
+      }
+    },
+    {
+      "id": "data-use",
+      "phase": "Customer launch",
+      "owner": "Developer",
+      "title": "Trace the document through your agent",
+      "action": "List each service that receives file contents, including model providers. Check the Workspace limited-use rules, the vendor's data-use terms, and your consent disclosure. Keep Drive data out of generalized model training.",
+      "doneWhen": "Your production data flow, model-provider settings, and published disclosure agree.",
+      "blocker": "If you cannot confirm a model provider's use of submitted files, resolve its data-use terms or change the data flow before enabling the feature.",
+      "evidence": {
+        "text": "Google restricts data transfers and the use of Workspace data for model training.",
+        "kind": "documented",
+        "sourceIds": [
+          "data-use"
+        ]
+      }
+    },
+    {
+      "id": "submit-review",
+      "phase": "Customer launch",
+      "owner": "Developer",
+      "title": "Submit the restricted-scope review",
+      "action": "Use the production Cloud project. Verify your domain and app branding, publish the audience for production, then open Verification Center. Submit the scope justification, public privacy policy, and a video showing consent and the feature that uses the scope.",
+      "doneWhen": "The production project shows a submitted request covering drive.readonly and your project contact can receive review email.",
+      "blocker": "If a reviewer asks for a narrower scope, demonstrate the specific workflow that needs cross-file access or redesign it around files users choose.",
+      "evidence": {
+        "text": "Google asks for scope-specific justification and a working demonstration when reviewing a restricted permission.",
+        "kind": "documented",
+        "sourceIds": [
+          "submit",
+          "restricted"
+        ]
+      }
+    },
+    {
+      "id": "assessment",
+      "phase": "Customer launch",
+      "owner": "Provider",
+      "title": "Complete the assessment with an approved assessor",
+      "action": "For this external server-side app, follow Google's review email to arrange the independent security assessment. Track reviewer questions and schedule annual reassessment.",
+      "doneWhen": "Google confirms the restricted scope and you have the assessor's accepted evidence and renewal date.",
+      "blocker": "Ask the assigned assessor to confirm its schedule and outstanding documents. A published verification estimate does not set your assessment completion date.",
+      "evidence": {
+        "text": "Restricted data that a third-party server can access is subject to independent annual assessment unless an exception applies.",
+        "kind": "documented",
+        "sourceIds": [
+          "restricted",
+          "timing"
+        ]
+      }
+    }
+  ],
+  "sources": [
+    {
+      "id": "scopes",
+      "title": "Choose Google Drive API scopes",
+      "url": "https://developers.google.com/workspace/drive/api/guides/api-specific-auth",
+      "section": "Non-sensitive scopes and restricted scopes",
+      "excerpt": "Non-sensitive scopes … https://www.googleapis.com/auth/drive.file … Restricted scopes … https://www.googleapis.com/auth/drive.readonly",
+      "checkedAt": "2026-12-04"
+    },
+    {
+      "id": "discovery",
+      "title": "Drive v3 discovery document",
+      "url": "https://www.googleapis.com/discovery/v1/apis/drive/v3/rest",
+      "section": "resources.files.methods.get.scopes",
+      "excerpt": "https://www.googleapis.com/auth/drive.file",
+      "checkedAt": "2026-12-04"
+    },
+    {
+      "id": "consent",
+      "title": "Configure OAuth consent",
+      "url": "https://developers.google.com/workspace/guides/configure-oauth-consent",
+      "section": "Configure OAuth consent and register your app",
+      "excerpt": "If you selected External for user type, add test users",
+      "checkedAt": "2026-12-04"
+    },
+    {
+      "id": "web-client",
+      "title": "Create a web client",
+      "url": "https://developers.google.com/workspace/guides/create-credentials",
+      "section": "OAuth client ID credentials · Web application",
+      "excerpt": "Under Authorized redirect URIs, click Add URI.",
+      "checkedAt": "2026-12-04"
+    },
+    {
+      "id": "console",
+      "title": "Open Google Auth Platform",
+      "url": "https://console.cloud.google.com/auth/overview",
+      "section": "Setup entry checked",
+      "excerpt": "An anonymous visit to the setup entry redirected to Google sign-in.",
+      "checkedAt": "2026-12-04"
+    },
+    {
+      "id": "timing",
+      "title": "Google verification timelines",
+      "url": "https://support.google.com/cloud/answer/13463817?hl=en",
+      "section": "Expected time of completion",
+      "excerpt": "Restricted Scope Verification … 6 weeks",
+      "checkedAt": "2026-12-04"
+    },
+    {
+      "id": "restricted",
+      "title": "Restricted scope verification",
+      "url": "https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification",
+      "section": "Security assessment",
+      "excerpt": "complete a security assessment at least every 12 months",
+      "checkedAt": "2026-12-04"
+    },
+    {
+      "id": "submit",
+      "title": "Prepare the verification submission",
+      "url": "https://support.google.com/cloud/answer/13461325",
+      "section": "Prepare and submit for verification",
+      "excerpt": "Scope Justification",
+      "checkedAt": "2026-12-04"
+    },
+    {
+      "id": "data-use",
+      "title": "Workspace API user data policy",
+      "url": "https://developers.google.com/workspace/workspace-api-user-data-developer-policy",
+      "section": "Limited use of user data",
+      "excerpt": "beyond that specific user’s personalized model",
+      "checkedAt": "2026-12-04"
+    }
+  ],
+  "unknowns": [
+    "The assessor's fees, work required, and completion date depend on your application.",
+    "We checked public API metadata and documentation. An authenticated test and production approval still need your account."
+  ],
+  "checkedAt": "2026-12-04",
+  "origin": "library",
+  "status": "ready"
+}

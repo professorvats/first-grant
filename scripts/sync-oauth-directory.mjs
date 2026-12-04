@@ -53,6 +53,7 @@ function trustedVendor(slug, hostname) {
 const reviewedProviderDocs = new Map(
   Object.entries({
     asana: "https://developers.asana.com/docs/oauth",
+    buffer: "https://developers.buffer.com/guides/authentication.html",
     github:
       "https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app",
     gitlab: "https://docs.gitlab.com/integration/oauth_provider/",

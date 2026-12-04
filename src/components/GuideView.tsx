@@ -39,6 +39,7 @@ import {
 } from "./ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 import LinearManifest from "./LinearManifest";
+import { linearSeedDistribution } from "../lib/linear-draft-progress";
 import { RegistrationOptions } from "./OAuthProcess";
 import { ProviderMark } from "./ProviderMark";
 import { TaskAdvance, TaskBoard } from "./TaskBoard";
@@ -72,8 +73,10 @@ function formatDate(value: string) {
 const waitByVersion: Record<string, string> = {
   "drive-picked-v1": "Minutes, or 2–3 business days for manual brand review",
   "drive-whole-v1": "About 6 weeks for scope review",
+  "drive-whole-v2": "About 6 weeks for eligible apps",
   "notion-direct-v1": "No Marketplace wait",
   "notion-marketplace-v1": "5–10 business days for a first reply",
+  "notion-marketplace-v2": "5–10 business days for a first reply",
 };
 
 function planningFacts(guide: Guide) {
@@ -197,6 +200,10 @@ function ShareGuide({ guide }: { guide: Guide }) {
 function firstStepLink(guide: Guide, step: Step) {
   if (step.id !== guide.steps[0]?.id) return;
   if (guide.origin === "library" && guide.slug !== "linear") {
+    if (step.id === "eligibility") {
+      const criteria = guide.sources.find((source) => source.id === "eligible-apps");
+      if (criteria) return { title: "Check Drive eligibility", href: criteria.url };
+    }
     const notion = guide.slug === "notion";
     const source = guide.sources.find(
       (s) => s.id === (notion ? "portal" : "scopes"),
@@ -233,7 +240,9 @@ function GuideDetails({
   const configTab = useRef<HTMLButtonElement>(null);
   const step = guide.steps.find((item) => item.id === stepId);
   const action = step && firstStepLink(guide, step);
-  const hasManifest = guide.origin === "library" && guide.slug === "linear";
+  const verifiedTask = guide.origin === "research" && step?.verifiedByResearch === true;
+  const distribution = guide.origin === "library" && guide.slug === "linear" && linearSeedDistribution(guide.versionId);
+  const hasManifest = distribution && distribution === guide.scenarioId;
   const variants = scenarios.some((item) => item.versionId === guide.versionId)
     ? scenarios
     : [
@@ -475,9 +484,8 @@ function GuideDetails({
         {hasManifest && (
           <TabsContent value="configuration" className={styles.panel}>
             <LinearManifest
-              distribution={
-                guide.scenarioId === "public" ? "public" : "private"
-              }
+              distribution={distribution}
+              versionId={guide.versionId}
             />
           </TabsContent>
         )}
@@ -507,7 +515,7 @@ function GuideDetails({
               <SheetHeader className={styles.sheetHeader}>
                 <SheetTitle>{step.title}</SheetTitle>
                 <SheetDescription>
-                  {step.phase} · {step.owner}
+                  {step.phase} · {step.owner}{verifiedTask && " · Verified"}
                 </SheetDescription>
               </SheetHeader>
               <div className={styles.sheetBody}>
@@ -536,7 +544,7 @@ function GuideDetails({
                 )}
                 <h3>Done when</h3>
                 <p>{step.doneWhen}</p>
-                <Accordion type="multiple" className={styles.taskNotes}>
+                <Accordion key={step.id} type="multiple" defaultValue={verifiedTask ? ["evidence"] : []} className={styles.taskNotes}>
                   <AccordionItem value="blocker">
                     <AccordionTrigger>
                       <span>
@@ -559,7 +567,7 @@ function GuideDetails({
                   </AccordionItem>
                 </Accordion>
               </div>
-              <SheetFooter className={styles.sheetFooter}>
+              {!verifiedTask && <SheetFooter className={styles.sheetFooter}>
                 <TaskAdvance
                   guide={guide}
                   stepId={step.id}
@@ -568,7 +576,7 @@ function GuideDetails({
                     setStepId("");
                   }}
                 />
-              </SheetFooter>
+              </SheetFooter>}
             </>
           )}
         </SheetContent>

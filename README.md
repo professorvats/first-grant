@@ -1,58 +1,56 @@
 # First Grant
 
-First Grant is a dark, single-page shadcn/ui workspace. A developer building an agent can look up a provider, see what changes their launch date, and hand a teammate the exact setup checklist. Try **Google Drive → Read the whole Drive**, then switch to **Read files users pick**. The permission, review path, and next action change together.
+First Grant helps an agent builder answer two questions before promising a launch date. Who supplies the OAuth app their users will authorize? What has to happen before the first customer can connect? Search by provider name or official documentation URL, open the checklist, and share the exact version with a teammate.
 
-[Open the working experience](https://first-grant-oauth-guides.sandycider8.chatgpt.site) · [Source repository](https://github.com/professorvats/first-grant)
+[Working experience](https://first-grant-oauth-guides.sandycider8.chatgpt.site) · [Source repository](https://github.com/professorvats/first-grant)
 
-## Try the three-minute demo
+## Try the demo
 
-1. In the sidebar, open **OAuth process** to follow one developer registration through a user’s grant. Open Google Drive and switch between the two file-access scenarios. Open **Setup details** for the assumptions behind the estimate. Move a task from **To do** through **In progress** to **Done** and watch the completion bar.
-2. Open Notion and compare direct installation with a Marketplace listing. Open Linear’s **Configuration** tab to validate an app manifest. Try the app name `Acme Linear Assistant`, correct it to `Acme Assistant`, then review the prefilled provider form.
-3. Search for **Dropbox** or another app in Composio’s OAuth directory. **Open guide** takes you to a saved checklist. **Research** starts a live lookup in the same workspace. Watch the progress, inspect a source and an open question, then share the checklist. For apps outside the directory, enter a name or official documentation URL.
+1. Open **Google Drive** and switch between reading files the user picks and reading the whole Drive. The first task, eligible use cases, and review estimate change with the requested permission.
+2. Open **Linear → Configuration**, enter a draft, and validate it. The name `Acme Linear Assistant` fails Linear’s schema. A valid personal draft produces a prefilled review link and moves **Prepare and validate the app manifest** to Done. The developer can then sign in to Linear to register it.
+3. Search for a directory app, such as **Buffer**. Choose **Research**, or open **Sources → Research again** in a saved guide. A successful toolkit lookup can mark selection of a test operation Done. Making the API call remains on the developer's checklist.
+4. Paste `https://itch.io/docs/api/oauth` to try a provider outside the directory. Watch the research, open a cited passage or blocker, and use **Share**. A recipient opens the same guide with their own personal progress.
 
 ## Run locally
 
-Use Node 24 and npm. The app runs with no service keys.
+Use Node 24 and npm. The default setup requires no API keys.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). For a production build, run `npm run build` and `npm start`. Run `npm test` and `npm run typecheck` to check the evidence, scenarios, manifest, and persistence. The Dockerfile packages the Node deployment.
+Open [localhost:3000](http://localhost:3000). Use `npm run build && npm start` for production or the included Dockerfile. Run `npm test` and `npm run typecheck` for the local checks. To exercise the hosted Worker, D1, and browser with live research, run `npm run build:hosted`, install Chromium with `npx playwright install chromium`, then run `npm run verify:hosted -- --browser --live`.
 
-For model-assisted research, copy `.env.example` to `.env.local` and configure a dedicated `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, or an OpenAI-compatible `OPENAI_BASE_URL` with `OPENAI_MODEL`. A local model can use a loopback endpoint. For example, point `OPENAI_BASE_URL` at `http://127.0.0.1:8080/v1` and set `OPENAI_MODEL` to the alias served by llama.cpp. Local model output is schema-constrained and still subject to evidence review. An optional `TAVILY_API_KEY` adds domain-restricted search. These settings stay server-side. For Node hosting, configure `DATABASE_URL` for PostgreSQL, or mount a persistent directory at `FIRST_GRANT_DATA_DIR` for SQLite. The first database connection creates the app's table.
+Node uses local SQLite or PostgreSQL via `DATABASE_URL`. The public deployment uses a Worker with D1. Optional model drafting, evidence review and search settings are in [.env.example](.env.example). Keep keys server-side.
 
-## Key decisions
+## Product decisions
 
-An OAuth registration identifies the developer's app at a provider. Its scopes and distribution choices determine what the developer must prepare. Each customer then consents to their own connection. The checklist separates a first test, customer launch, and optional listing, and separates hands-on estimates from provider waiting time. The process view illustrates a per-user connection. The three starter guides walk through registering your own app. Directory research also considers the available Composio-managed path. [Composio's managed registration directory](https://docs.composio.dev/toolkits/managed-auth)
+A provider registration identifies the developer’s integration. Each user separately grants access to their account. The single-page workspace distinguishes a first test, customer distribution, and marketplace listing. It separates developer effort from provider wait time and identifies the owner and completion criterion for each task. [Composio’s managed OAuth directory](https://docs.composio.dev/toolkits/managed-auth)
 
 ```mermaid
 flowchart LR
-  Search[Name or website] --> Directory[Search OAuth toolkits and saved providers]
-  Directory --> Match{Saved scenario?}
-  Match -->|Yes| Store[(Versioned guides)]
-  Match -->|No or refresh| Research[Find official documentation]
-  Research --> Extract[Capture relevant passages]
-  Extract --> Review[Build steps and check evidence]
-  Review --> Store
-  Store --> Guide[Guide and share link]
-  Guide --> Portal[Developer opens provider portal]
+  Search[Name or website] --> Match{Saved guide?}
+  Match -->|Yes| Guide[Versioned guide and checklist]
+  Match -->|No or refresh| Fetch[Resolve provider and retrieve documentation]
+  Fetch --> Review[Check evidence and attempt eligible public steps]
+  Review --> Guide
+  Guide --> Handoff[Developer or provider takes over]
 ```
 
-- **Search coverage.** The December 4, 2026 snapshot contains 687 OAuth toolkits. Composio lists a managed method for 139 and puts 548 in its bring-your-own category. Search reads the bundled catalog instantly. A directory result starts with the exact toolkit ID and its advertised OAuth methods, which distinguishes products sharing a vendor domain. Run `node scripts/sync-oauth-directory.mjs` to refresh the snapshot and rebuild to publish it. [Directory](https://docs.composio.dev/toolkits/managed-auth) · [Public toolkit feed](https://docs.composio.dev/data/toolkits.json)
-- **Live research.** Selecting a new toolkit starts a live lookup of its documentation. For free-text requests, the researcher first resolves the provider. The researcher collects relevant passages, then builds a checklist with links to the publisher of each claim. A model, when configured, can draft provider instructions and a separate pass checks them against the passages. The public demo uses key-free extraction. Provider review requirements and wait times stay open where evidence is missing.
-- **One guide format.** Three ready providers cover six scenarios. A new guide carries the same fields, including dated sources, owner, prerequisites or actions, completion checks, blockers and unknowns. A new research run produces a new immutable link. Library, process, provider scenarios and sources open in the same shell. Share links use `/?guide=<versionId>`; existing `/g/<versionId>` links redirect to the same saved version. The shadcn task board uses dnd kit for drag and drop. Drag a card by its grip to change its position or status. On a phone, drop it on a status tab to switch columns. The Move menu also changes a task’s status. Task order and progress are saved per guide in the browser, including previously checked tasks. Sharing sends the guide with its sources. Each recipient tracks their own progress. Linear form details also stay in the browser.
-- **Deployment.** The Node app supports PostgreSQL and a local SQLite default. The public Sites deployment packages the same React components and research API into a Worker using durable D1 storage. Build the hosted bundle with `npm run build:hosted`. Exercise its real Worker, database, and browser flows with `npm run verify:hosted -- --browser --live` after installing Playwright Chromium. The API streams newline-delimited JSON progress and then the immutable guide ID. Opening a shared guide requires no login.
+Six curated scenarios across Google Drive, Notion and Linear demonstrate different launch paths. The searchable December 4, 2026 snapshot contains **687 OAuth toolkits**. Of these, 139 list a managed method. Refresh it with `node scripts/sync-oauth-directory.mjs`. The public demo uses key-free document retrieval and extraction. Optional model-assisted drafting and independent review use the same source passages. [Composio toolkit feed](https://docs.composio.dev/data/toolkits.json)
 
-## Evidence and limits
+## What we checked
 
-| Check | Result and consequence |
+| Example | Observation and effect on the guide |
 | --- | --- |
-| Drive scope sample | The public discovery document lists both `drive.file` and `drive.readonly` for `files.get`. Google's scope guide classifies them differently. The whole-Drive scenario identifies restricted verification and the server-side assessment condition. [API discovery](https://www.googleapis.com/discovery/v1/apis/drive/v3/rest) · [Scope guide](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) |
-| Notion registration | An anonymous request returned 200, then a clean browser reached sign-in. We also cross-checked authorization and listing docs. The 5–10 business days applies to an initial listing response. [Authorization](https://developers.notion.com/guides/authorization/overview) · [Listing review](https://developers.notion.com/guides/connections-and-tokens/public-integrations/marketplace-listing) |
-| Linear setup attempt | The provider's actual JSON Schema rejected a draft name containing “Linear” and accepted the corrected example with a callback. The same validation runs in the app. [Provider schema](https://linear.app/.well-known/oauth-app-manifest.schema.json) |
-| Unfamiliar app | A [shared live Asana run](https://first-grant-oauth-guides.sandycider8.chatgpt.site/?guide=3b4771e2-4adc-400b-a368-41e3dbabd0d4) produced five steps and seven evidence passages from two official pages. A regression check guards against treating an internal-use exemption as proof that external distribution needs no review. [Asana OAuth](https://developers.asana.com/docs/oauth) · [Publish your app](https://developers.asana.com/docs/publish-your-app) |
-| Directory selection | A fresh Dropbox lookup retrieved its toolkit and provider OAuth instructions, suggested a read-only identity check, and produced a shareable checklist. Reopening Dropbox used the saved version. Separate runs for Trello, 21RISK MCP and Bitwarden distinguished OAuth 1, dynamic registration and service-account access. [Dropbox toolkit](https://docs.composio.dev/toolkits/dropbox) · [Dropbox OAuth guide](https://developers.dropbox.com/oauth-guide) |
+| Google Drive | Both scopes can read a file. Whole-Drive access adds an eligibility check against Google’s allowed app categories, restricted review, and a conditional assessment. [Scope guide](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) |
+| Notion | Anonymous registration reached sign-in. The documented 5–10 business days covers the initial Marketplace response. Feedback and resubmission are separate from approval and direct distribution. [Marketplace review](https://developers.notion.com/guides/connections-and-tokens/public-integrations/marketplace-listing) |
+| Linear | The published schema rejected a reserved app name and a missing callback, and accepted a corrected draft. The browser uses that schema for the handoff. [Provider schema](https://linear.app/.well-known/oauth-app-manifest.schema.json) |
+| Generated guides | Buffer’s OAuth guide documents PKCE for all clients. Testing itch.io exposed a device-only registration passage incorrectly selected for a web app. The researcher checks section context and links to the web instructions. [Buffer OAuth](https://developers.buffer.com/guides/authentication.html#oauth) · [itch.io OAuth](https://itch.io/docs/api/oauth) |
 
-The evidence labels distinguish published documentation, observed attempts, editorial estimates, and open questions. The December directory snapshot contains vendor research links for 112 toolkits. For the rest, the agent starts with the individual Composio toolkit. Some providers require a login or block automated reads. Guides identify when independent provider evidence is missing. A developer can enter a specific official documentation URL to investigate further. The agent prepares setup materials. The developer owns credentials, consent, and submissions. The sample runs stop before real credential creation, token exchange and approval.
+## Limits
+
+Hands-on estimates state their assumptions. Unknown review times stay open. Documentation coverage varies. The snapshot contains vendor links for 113 toolkits, and some portals block anonymous requests. For a free-text web guide, the agent may check the official registration entry point anonymously. It records completion only when it observes a supported handoff. A successful document lookup cannot verify a customer’s registration, consent, API call, or approval.
+
+Manual status and order are browser-local per guide version. Linear validation applies to the current tab’s draft. Shared research checks travel with the version. Provider credentials, end-user tokens, and provider decisions stay outside the app.

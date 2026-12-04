@@ -90,7 +90,7 @@
     {"slug":"brex","name":"Brex","mode":"custom","oauthMethods":["OAUTH2"],"managedMethods":[],"toolkitUrl":"https://docs.composio.dev/toolkits/brex"},
     {"slug":"brightdata_mcp","name":"Bright Data MCP","mode":"custom","oauthMethods":["DCR_OAUTH"],"managedMethods":[],"toolkitUrl":"https://docs.composio.dev/toolkits/brightdata_mcp"},
     {"slug":"buddy_works","name":"Buddy.Works","mode":"custom","oauthMethods":["OAUTH2"],"managedMethods":[],"toolkitUrl":"https://docs.composio.dev/toolkits/buddy_works"},
-    {"slug":"buffer","name":"Buffer","mode":"custom","oauthMethods":["OAUTH2"],"managedMethods":[],"toolkitUrl":"https://docs.composio.dev/toolkits/buffer"},
+    {"slug":"buffer","name":"Buffer","mode":"custom","oauthMethods":["OAUTH2"],"managedMethods":[],"toolkitUrl":"https://docs.composio.dev/toolkits/buffer","providerUrl":"https://developers.buffer.com/guides/authentication.html"},
     {"slug":"cal","name":"Cal","mode":"managed","oauthMethods":["OAUTH2"],"managedMethods":["OAUTH2"],"toolkitUrl":"https://docs.composio.dev/toolkits/cal"},
     {"slug":"calendly","name":"Calendly","mode":"managed","oauthMethods":["OAUTH2"],"managedMethods":["OAUTH2"],"toolkitUrl":"https://docs.composio.dev/toolkits/calendly","providerUrl":"https://developer.calendly.com/"},
     {"slug":"calendly_mcp","name":"Calendly MCP","mode":"custom","oauthMethods":["DCR_OAUTH"],"managedMethods":[],"toolkitUrl":"https://docs.composio.dev/toolkits/calendly_mcp"},

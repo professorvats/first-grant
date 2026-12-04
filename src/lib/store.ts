@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Pool } from "pg";
 import { catalog, latestSnapshots, matchSavedGuide } from "./catalog";
-import { seedGuides } from "@/data/guides";
+import { getSeedGuide } from "@/data/guides";
 import type { Guide, ProviderResult } from "./types";
 
 const table = "first_grant_guides";
@@ -59,7 +59,7 @@ export async function saveGuide(guide: Guide): Promise<void> {
 }
 
 export async function getGuide(versionId: string): Promise<Guide | null> {
-  const seed = seedGuides.find(guide => guide.versionId === versionId);
+  const seed = getSeedGuide(versionId);
   if (seed) return seed;
   if (!/^[a-zA-Z0-9-]{1,100}$/.test(versionId)) return null;
   let row: { body: string } | undefined;

@@ -194,3 +194,46 @@ test("only NAT64 duplicates of a validated public address may be ignored when pi
     undefined,
   );
 });
+
+test("only finding a documented read operation is automatically complete", () => {
+  const guide = checkedGuide(
+    composeDirectoryGuide(target, docs, undefined, [], "", checkedAt),
+  );
+  const verified = guide.steps.filter((step) => step.verifiedByResearch);
+  assert.deepEqual(
+    verified.map((step) => step.id),
+    ["select-test-operation"],
+  );
+  assert.match(verified[0].action, /EXAMPLE_CALENDAR_CURRENT_USER/);
+  assert.deepEqual(verified[0].evidence.sourceIds, ["operation"]);
+  assert.throws(
+    () =>
+      checkedGuide({
+        ...guide,
+        steps: guide.steps.map((step) =>
+          step.id === "first-call"
+            ? { ...step, verifiedByResearch: true }
+            : step,
+        ),
+      }),
+    /Verified task/,
+  );
+  for (const page of [
+    undefined,
+    { ...docs.page!, managed: false },
+    { ...docs.page!, operation: undefined },
+  ]) {
+    const partial = composeDirectoryGuide(
+      target,
+      { ...docs, page },
+      undefined,
+      [],
+      "",
+      checkedAt,
+    );
+    assert.equal(
+      partial.steps.some((step) => step.verifiedByResearch),
+      false,
+    );
+  }
+});

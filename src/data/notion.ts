@@ -49,16 +49,23 @@ function notionGuide(marketplace: boolean): Guide {
         evidence: documented("Marketplace eligibility requires a public connection and the right roles on both the connection and Marketplace profile.", "marketplace", "public"),
       },
       {
-        id: "listing-response", phase: "Marketplace listing", owner: "Provider", title: "Track Notion's first response",
-        action: "Monitor the email associated with the submission and check the listing status. If reviewers request changes, address each point and resubmit.",
-        doneWhen: "Notion approves the listing and it appears in the Marketplace.",
-        blocker: "Look in Listings → Connections for reviewer feedback. Direct OAuth distribution can continue during listing review.",
+        id: "listing-response", phase: "Marketplace listing", owner: "Provider", title: "Wait for Notion’s first response",
+        action: "Notion reviews the submission and emails its decision or requested changes. Check the submission email and the status under Listings → Connections.",
+        doneWhen: "The first review outcome has arrived, including a request for changes if applicable.",
+        blocker: "The 5–10 business day estimate covers the first reply. Direct OAuth installation can continue while you wait.",
         evidence: documented("The published window is for hearing back. Further edits or another review can extend the time to publication.", "marketplace"),
+      },
+      {
+        id: "listing-outcome", phase: "Marketplace listing", owner: "Developer", title: "Follow up on the review outcome",
+        action: "If approved, open the live Marketplace listing. If Notion requests changes, update the submission using its feedback and resubmit for another review.",
+        doneWhen: "You have confirmed the live listing or submitted the requested corrections for review.",
+        blocker: "You cannot edit a pending submission. Wait for the review decision before changing the listing.",
+        evidence: documented("Notion publishes approved listings. The listing owner can address feedback and resubmit after review.", "marketplace"),
       },
     );
   }
   return libraryGuide({
-    versionId: marketplace ? "notion-marketplace-v1" : "notion-direct-v1", provider: "Notion", slug: "notion", domain: "notion.com",
+    versionId: marketplace ? "notion-marketplace-v2" : "notion-direct-v1", provider: "Notion", slug: "notion", domain: "notion.com",
     scenarioId: marketplace ? "marketplace" : "direct", scenario: marketplace ? "Publish a Marketplace listing" : "Install directly from my app",
     summary: marketplace ? "Let customers install your public integration directly, then list it in the Notion Marketplace for discovery." : "Let users in any workspace choose the Notion pages your agent can read.",
     difficulty: documented(marketplace ? "Moderate · Prepare a public integration and a separate reviewed listing." : "Straightforward · Choose the right installation scope before creating the connection.", "public", "marketplace"),

@@ -5,7 +5,12 @@ export interface Doc {
   url: string;
   title: string;
   links: { url: string; title: string }[];
-  blocks: { heading: string; text: string }[];
+  blocks: {
+    heading: string;
+    text: string;
+    sectionPath?: string;
+    anchor?: string;
+  }[];
 }
 
 export function clean(value: string): string {
@@ -24,11 +29,33 @@ export function parseDoc(url: string, body: string, mime: string): Doc {
     }
   };
   let heading = "Documentation";
+  let anchor: string | undefined;
+  let sectionPath = heading;
+  const headings: string[] = [];
+  const setHeading = (level: number, title: string, id?: string) => {
+    heading = clean(title).slice(0, 100);
+    headings.length = level - 1;
+    headings.push(heading);
+    sectionPath = headings.filter(Boolean).join(" / ");
+    anchor = id;
+  };
   const addText = (value: string) => {
     const text = clean(value);
+    const previous = doc.blocks.at(-1);
+    // An instruction and its endpoint are often in adjacent paragraphs.
+    if (
+      previous?.sectionPath === sectionPath &&
+      /(?:address|endpoint|URL):$/i.test(previous.text) &&
+      /^https:\/\/[^\s?#]+$/.test(text) &&
+      publicUrl(text)
+    ) {
+      previous.text += " " + text;
+      return;
+    }
     if (text.length < 24 || text.length > 4000) return;
-    if (!doc.blocks.some((block) => block.text === text))
-      doc.blocks.push({ heading, text });
+    if (!doc.blocks.some(block => block.text === text && block.sectionPath === sectionPath)) {
+      doc.blocks.push({ heading, text, sectionPath, anchor });
+    }
   };
   if (
     mime.includes("json") ||
@@ -70,11 +97,13 @@ export function parseDoc(url: string, body: string, mime: string): Doc {
       : $("main").length
         ? $("main").first()
         : $("body");
-    root.find("h1,h2,h3,h4,p,li,tr,dd").each((_, el) => {
+    root.find("h1,h2,h3,h4,h5,h6,p,li,tr,dd").each((_, el) => {
       const value = clean($(el).text());
-      if (/^h[1-4]$/.test(el.tagName)) heading = value.slice(0, 100);
-      else if (el.tagName !== "li" || $(el).find("p,li").length === 0)
+      if (/^h[1-6]$/.test(el.tagName)) {
+        setHeading(Number(el.tagName[1]), value, $(el).attr("id"));
+      } else if (el.tagName !== "li" || $(el).find("p,li").length === 0) {
         addText(value);
+      }
     });
   } else {
     let paragraph: string[] = [];
@@ -103,9 +132,9 @@ export function parseDoc(url: string, body: string, mime: string): Doc {
       if (code) continue;
       for (const m of line.matchAll(/\[([^\[\]]*)\]\(([^\s)]+)\)/g))
         addLink(m[2], m[1]);
-      if (/^#{1,5}\s/.test(line)) {
+      if (/^#{1,6}\s/.test(line)) {
         flush();
-        heading = clean(line.replace(/^#+\s*/, "")).slice(0, 100);
+        setHeading(line.indexOf(" "), line.replace(/^#+\s*/, ""));
         if (line.startsWith("# ") && doc.title === new URL(url).hostname)
           doc.title = heading;
       } else if (!line || line.startsWith("|")) {

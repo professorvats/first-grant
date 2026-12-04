@@ -75,6 +75,15 @@ export function deriveGuide(
     blocker:
       "If the scope is unclear, open the API operation for the exact action and check its permission requirements.",
   });
+  add("pkce", {
+    title: "Configure PKCE for the code flow",
+    phase: "First test",
+    owner: "Developer",
+    action:
+      "Use the provider’s documented PKCE flow for this integration. Enable PKCE in your OAuth client and keep the verifier for the matching authorization request.",
+    doneWhen: "Your authorization request uses a PKCE challenge and your callback can retrieve its matching verifier.",
+    blocker: "Check the provider’s supported challenge method and your OAuth library’s PKCE settings.",
+  });
   add("consent", {
     title: "Run a test authorization",
     phase: "First test",
@@ -86,12 +95,21 @@ export function deriveGuide(
     blocker:
       "Record the provider's error code and recheck the callback and account eligibility.",
   });
+  add("exchange", {
+    title: "Exchange the authorization code",
+    phase: "First test",
+    owner: "Developer",
+    action:
+      "After your test user approves access, follow the documented code exchange to obtain an access token.",
+    doneWhen: "The provider accepts the test authorization code and returns a token to your application.",
+    blocker: "Check the token endpoint, callback URL and the provider’s required exchange parameters. Keep codes and tokens out of logs.",
+  });
   add("test", {
     title: "Verify the first API call",
     phase: "First test",
     owner: "Developer",
     action:
-      "Follow the cited test or token-exchange instructions, then make one permitted read with the test connection.",
+      "Follow the cited instructions for using the access token. Test a read operation allowed by your requested scopes.",
     doneWhen: "A permitted API call returns the expected test account data.",
     blocker:
       "Check the granted scopes and the account used for the test. Keep token values out of logs.",
@@ -150,7 +168,7 @@ export function deriveGuide(
     const useful = registration.excerpt
       .split(/(?<=[.!?])\s+(?=[A-Z])/)
       .find((s) =>
-        /visit|navigate|click|select|open|use the|developer (?:console|portal)|dashboard/i.test(
+        /visit|navigate|click|select|open|use the|developer (?:console|portal)|dashboard|(?:user|account|developer|application) settings/i.test(
           s,
         ),
       );
@@ -166,6 +184,7 @@ export function deriveGuide(
     steps[0]?.action ??
     "Find the provider's official instructions for registering a third-party OAuth client and research that documentation URL.";
   const slug = identity.slug ?? domainSlug(identity.site);
+  const sources = new Map(facts.map(({ kind, ...source }) => [source.id, source]));
   const basic = {
     versionId: crypto.randomUUID(),
     provider: name,
@@ -176,7 +195,7 @@ export function deriveGuide(
     checkedAt,
     origin: "research" as const,
     researchMethod: "extractive" as const,
-    sources: facts.map(({ kind, ...s }) => s),
+    sources: [...sources.values()],
     steps,
     status: (!confirmed || unknowns.length
       ? "partial"

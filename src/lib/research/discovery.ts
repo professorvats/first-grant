@@ -117,7 +117,7 @@ export async function resolveProvider(
   const compatible = (page.search ?? []).filter(
     (item: { label: string; description?: string }) =>
       compactName(item.label) === compactName(input) &&
-      /software|company|application|service|tool|platform|website|product|business|organization|network|collaboration/i.test(
+      /software|company|application|\bapps?\b|service|tool|platform|website|product|business|organization|network|collaboration/i.test(
         item.description ?? "",
       ),
   );
@@ -143,7 +143,6 @@ export async function resolveProvider(
         const url = publicUrl(raw.replace(/^http:/, "https:"));
         if (!url || candidates.some((i) => i.site === siteOf(url))) continue;
         candidates.push({ name: item.label, site: siteOf(url), entry: url });
-        break;
       }
     }
     if (candidates.length === 1) return candidates[0];

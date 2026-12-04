@@ -159,11 +159,23 @@ export function composeDirectoryGuide(
         "Provider documentation · " + fact.title,
         fact.url,
         fact.section,
-        fact.excerpt,
+        kind === "pkce"
+          ? (fact.excerpt
+              .split(/(?<=[.!?])\s+/)
+              .find(
+                (sentence) =>
+                  /PKCE|proof key for code exchange/i.test(sentence) &&
+                  /requir|must|recommend|should|mandatory/i.test(sentence),
+              ) ?? fact.excerpt)
+          : fact.excerpt,
       );
   }
   const providerRegistration =
     !managed && perUser ? providerSource("registration") : undefined;
+  const pkce =
+    !managed && path === "OAUTH2" && perUser
+      ? providerSource("pkce")
+      : undefined;
   const permission = providerSource("permissions");
   const providerAuth =
     perUser && !permission && !providerRegistration
@@ -255,7 +267,13 @@ export function composeDirectoryGuide(
       action:
         (setup
           ? customSetup!.text + " "
-          : "Find the provider's OAuth app registration settings. ") +
+          : providerRegistration
+            ? /visit|open|navigate|select/i.test(
+                providerRegistration.excerpt,
+              ) && !providerRegistration.excerpt.endsWith("…")
+              ? providerRegistration.excerpt + " "
+              : "Follow the linked provider instructions for app registration. "
+            : "Find the provider's OAuth app registration settings. ") +
         "Register the app under its long-term owner. Match the callback shown in Composio and save the required client credentials in the auth configuration.",
       doneWhen:
         "The registration belongs to your team and the Composio configuration contains its required credentials.",
@@ -295,13 +313,28 @@ export function composeDirectoryGuide(
       "If each customer must connect their own account, ask the provider whether it offers a delegated OAuth client for this API.",
     );
   }
+  if (pkce) {
+    steps.push({
+      id: "pkce",
+      phase: "First test",
+      owner: "Developer",
+      title: "Check PKCE for the authorization flow",
+      action:
+        "Review the cited PKCE rule for your client type. Confirm the OAuth configuration supports it before testing consent.",
+      doneWhen:
+        "Your client can send the code challenge and use the matching verifier for the token exchange.",
+      blocker:
+        "If the configuration has no PKCE option, confirm support for this provider and client type before sending users through consent.",
+      evidence: documented(pkce),
+    });
+  }
   if (perUser && (permission || providerAuth)) {
     const claim = (permission ?? providerAuth)!;
     steps.push({
       id: "permissions",
       phase: "First test",
-      owner: "Agent",
-      title: "Map one operation to its permissions",
+      owner: "Developer",
+      title: "Confirm permissions for your operation",
       action:
         "Compare the " +
         name +
@@ -335,6 +368,28 @@ export function composeDirectoryGuide(
     });
   }
   if (!mismatch && path) {
+    if (operation && operationSource) {
+      steps.push({
+        id: "select-test-operation",
+        title: "Find a read operation for the first test",
+        phase: "First test",
+        owner: "Agent",
+        verifiedByResearch: true,
+        action:
+          "The agent found “" +
+          operation.title +
+          "” (" +
+          operation.slug +
+          ") in the live " +
+          name +
+          " toolkit. Use it for the first call after connecting a test account.",
+        doneWhen:
+          "The guide records a candidate read operation, its tool ID and its documentation.",
+        blocker:
+          "If this operation needs data your test account cannot access, choose another documented read for a resource it owns.",
+        evidence: documented(operationSource),
+      });
+    }
     steps.push({
       id: "first-call",
       phase: "First test",

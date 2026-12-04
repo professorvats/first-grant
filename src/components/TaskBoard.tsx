@@ -36,7 +36,8 @@ import {
 import {
   hasSessionOnlyProgress,
   initialTaskGroup,
-  moveTask,
+  moveManualTask,
+  projectCompletion,
   readProgressSnapshot,
   readTaskStatuses,
   saveProgressSnapshot,
@@ -47,6 +48,12 @@ import {
   taskStatuses,
   type TaskStatus,
 } from "@/lib/task-progress";
+import {
+  hasLinearPreparation,
+  linearOverrideKey,
+  linearSeedDistribution,
+  overrideLinearPreparation,
+} from "@/lib/linear-draft-progress";
 import type { Guide, Step } from "@/lib/types";
 import styles from "./TaskBoard.module.css";
 
@@ -60,19 +67,56 @@ export function TaskBoard(props: BoardProps) {
 
 function useTaskProgress(guide: Guide, onMove?: (status: TaskStatus) => void) {
   const key = taskProgressKey(guide.versionId);
+  const linear =
+    guide.origin === "library" &&
+    guide.slug === "linear" &&
+    linearSeedDistribution(guide.versionId) === guide.scenarioId;
+  const verified = useMemo(
+    () =>
+      new Set(
+        guide.origin === "research"
+          ? guide.steps.filter((s) => s.verifiedByResearch).map((s) => s.id)
+          : [],
+      ),
+    [guide],
+  );
   const subscribe = useCallback(
     (notify: () => void) => subscribeToProgress(key, notify, onMove),
     [key, onMove],
   );
+  const subscribeCredit = useCallback(
+    (notify: () => void) => {
+      if (!linear) return () => {};
+      const stopDraft = subscribeToProgress(key, notify);
+      const stopOverride = subscribeToProgress(
+        linearOverrideKey(guide.versionId),
+        notify,
+      );
+      return () => {
+        stopDraft();
+        stopOverride();
+      };
+    },
+    [key, linear, guide.versionId],
+  );
   const read = useCallback(() => readProgressSnapshot(key), [key]);
+  const readCredit = useCallback(
+    () => linear && hasLinearPreparation(guide.versionId),
+    [linear, guide.versionId],
+  );
   const raw = useSyncExternalStore(subscribe, read, serverSnapshot);
+  const credit = useSyncExternalStore(subscribeCredit, readCredit, () => false);
   const ids = useMemo(() => guide.steps.map((s) => s.id), [guide.steps]);
-  const statuses = useMemo(() => readTaskStatuses(raw, ids), [raw, ids]);
+  const manual = useMemo(() => readTaskStatuses(raw, ids), [raw, ids]);
+  const statuses = useMemo(
+    () => projectCompletion(manual, verified, credit),
+    [manual, verified, credit],
+  );
   useEffect(() => {
     if (raw?.trimStart().startsWith("[") && readProgressSnapshot(key) === raw) {
-      saveProgressSnapshot(key, serializeTaskStatuses(statuses));
+      saveProgressSnapshot(key, serializeTaskStatuses(manual));
     }
-  }, [key, raw, statuses]);
+  }, [key, raw, manual]);
 
   function setStatus(
     stepId: string,
@@ -80,13 +124,29 @@ function useTaskProgress(guide: Guide, onMove?: (status: TaskStatus) => void) {
     beforeId?: string | null,
   ) {
     const current = readTaskStatuses(readProgressSnapshot(key), ids);
-    const next = moveTask(current, stepId, destination, beforeId);
-    if (next === current) return false;
+    const hasCredit = readCredit();
+    const next = moveManualTask(
+      current,
+      verified,
+      hasCredit,
+      stepId,
+      destination,
+      beforeId,
+    );
+    if (!next) return false;
+    if (
+      linear &&
+      stepId === "prepare" &&
+      (hasCredit ? "done" : current.get(stepId)) !== destination
+    )
+      overrideLinearPreparation(guide.versionId);
     saveProgressSnapshot(key, serializeTaskStatuses(next), destination);
     return true;
   }
   return {
     statuses,
+    verified,
+    linearPrepared: credit,
     setStatus,
     sessionOnly: !!raw && hasSessionOnlyProgress(key),
   };
@@ -107,27 +167,35 @@ export function TaskAdvance({
   stepId: string;
   onMoved: () => void;
 }) {
-  const { statuses, setStatus } = useTaskProgress(guide);
+  const { statuses, setStatus, verified, linearPrepared } =
+    useTaskProgress(guide);
   const status = statuses.get(stepId);
-  if (!status) return null;
+  if (!status || verified.has(stepId)) return null;
   const { label, destination } = advanceAction[status];
   return (
-    <Button
-      type="button"
-      onClick={() => {
-        setStatus(stepId, destination);
-        onMoved();
-      }}
-    >
-      {label}
-      <MoveRight aria-hidden="true" />
-    </Button>
+    <>
+      {linearPrepared && stepId === "prepare" && (
+        <p className={styles.storage}>
+          Your current draft passed Linear’s schema check.
+        </p>
+      )}
+      <Button
+        type="button"
+        onClick={() => {
+          setStatus(stepId, destination);
+          onMoved();
+        }}
+      >
+        {label}
+        <MoveRight aria-hidden="true" />
+      </Button>
+    </>
   );
 }
 
 function Board({ guide, onShowStep }: BoardProps) {
   const [selectedGroup, setActiveGroup] = useState<TaskStatus>();
-  const { statuses, setStatus, sessionOnly } = useTaskProgress(
+  const { statuses, verified, setStatus, sessionOnly } = useTaskProgress(
     guide,
     setActiveGroup,
   );
@@ -352,6 +420,7 @@ function Board({ guide, onShowStep }: BoardProps) {
                 key={status}
                 status={status}
                 steps={lanes[status]}
+                verified={verified}
                 selected={activeGroup === status}
                 dragging={!!dragging}
                 insertion={insertion}

@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { seedGuides } from "../src/data/guides";
+import { getSeedGuide } from "../src/data/guides";
 import { catalog, latestSnapshots, matchSavedGuide } from "../src/lib/catalog";
 import type { Guide, ProviderResult } from "../src/lib/types";
 
@@ -20,7 +20,7 @@ export async function saveGuide(guide: Guide): Promise<void> {
 }
 
 export async function getGuide(versionId: string): Promise<Guide | null> {
-  const seed = seedGuides.find(g => g.versionId === versionId);
+  const seed = getSeedGuide(versionId);
   if (seed) return seed;
   const row = await db().prepare("SELECT body FROM first_grant_guides WHERE version_id=?").bind(versionId).first<{ body: string }>();
   return row ? JSON.parse(row.body) as Guide : null;

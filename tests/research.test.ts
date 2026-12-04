@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { ProviderIdentityError, resolveProvider } from "../src/lib/research/discovery";
 import { collectEvidence } from "../src/lib/research/evidence";
 import { deriveGuide } from "../src/lib/research/extractive";
 import { parseDoc } from "../src/lib/research/document";
@@ -227,4 +228,111 @@ test("an applicant deadline does not establish provider review time", () => {
     collectEvidence([doc], checkedAt).some((f) => f.kind === "wait"),
     false,
   );
+});
+
+test("a server-side app receives only instructions backed by its own OAuth flow", () => {
+  const oauth = parseDoc("https://parchment.com/docs/oauth", [
+    "<article><h1>OAuth applications</h1>",
+    "<p>OAuth applications can request API access on behalf of a user.</p>",
+    "<h2>Register an OAuth application</h2>",
+    "<p>Manage your OAuth applications from your developer account settings.</p>",
+    "<h2>Web authorization code flow</h2>",
+    "<p>Authorization code with PKCE is recommended for new web integrations.</p>",
+    "<p>The user reviews the requested permissions and approves your authorization request.</p>",
+    "<p>After consent, exchange the authorization code for an access token.</p>",
+    "<h2>QR code device authorization grant</h2><h3>Request access</h3>",
+    "<p>Visit the dashboard to register your app and contact support for device approval.</p>",
+    "<p>PKCE is required for every device client registered for QR code login.</p>",
+    "<h2>Scopes</h2><p>games:read lists games the user is developing. Grants access to the catalog API.</p>",
+    "</article>",
+  ].join(""), "text/html");
+  const manifest = parseDoc("https://parchment.com/docs/app-manifest",
+    "# App manifest\n\nEnable sandbox opt-in to isolate your game's launch actions.", "text/markdown");
+  const guide = deriveGuide(identity, "External web app", collectEvidence([oauth, manifest], checkedAt), checkedAt);
+  const passage = (id: string) => guide.steps.find(step => step.id === id)?.evidence.text ?? "";
+  assert.match(passage("registration"), /account settings/);
+  assert.match(guide.nextAction, /account settings/);
+  assert.match(passage("pkce"), /recommended for new web integrations/);
+  assert.match(passage("consent"), /approves your authorization request/);
+  assert.match(passage("exchange"), /exchange the authorization code for an access token/i);
+  assert.equal(guide.steps.some(step => step.id === "test"), false);
+  assert.ok(guide.sources.every(source => !/device approval|sandbox opt-in/.test(source.excerpt)));
+});
+
+test("an adjacent scope, app sandbox or device-only guide cannot stand in for a web setup step", () => {
+  const doc = parseDoc("https://parchment.com/docs/api/oauth", [
+    "# OAuth",
+    "Applications use OAuth to request API access on behalf of a user.",
+    "## Callback",
+    "Register the redirect URI that matches the callback URL in your authorization request.",
+    "## Game scopes",
+    "games:read – List the games the user is developing. Grants access to the game catalog.",
+    "## App sandbox",
+    "Sandbox launch mode runs the game inside an isolated development environment.",
+    "## Device authorization grant",
+    "### Registration",
+    "Visit the dashboard to create your app and request access to the device platform.",
+    "### Testing",
+    "Exchange the device authorization code for a token after scanning the QR code.",
+  ].join("\n\n"), "text/markdown");
+  const guide = deriveGuide(identity, "External web app", collectEvidence([doc], checkedAt), checkedAt);
+  assert.deepEqual(guide.steps.map(step => step.id), ["redirect"]);
+  assert.ok(guide.unknowns.some(question => /registration/i.test(question)));
+});
+
+test("one passage can support registration and a PKCE requirement without losing either instruction", () => {
+  const doc = parseDoc(identity.entry.href + "oauth", [
+    "# OAuth for web apps",
+    "Visit Settings → API to register your OAuth app. PKCE is required for all clients.",
+    "Your users grant permission for the app to access their account.",
+  ].join("\n\n"), "text/markdown");
+  const guide = deriveGuide(identity, "External web app", collectEvidence([doc], checkedAt), checkedAt);
+  const ids = new Set(guide.sources.map(source => source.id));
+  assert.equal(ids.size, guide.sources.length);
+  for (const id of ["registration", "pkce"]) {
+    const step = guide.steps.find(step => step.id === id);
+    assert.ok(step);
+    assert.match(step.evidence.text, /Visit Settings/);
+  }
+});
+
+test("a watch-only PKCE requirement and an optional web parameter do not require PKCE for web clients", () => {
+  const doc = parseDoc(identity.entry.href + "oauth", [
+    "# OAuth", "OAuth lets your application request API access on behalf of a user.",
+    "## Registration", "Register an application in the developer portal for this API.",
+    "## Parameters", "PKCE is not required for confidential web clients.",
+    "## Device authorization grant", "### Configuration", "PKCE is required for all watch clients.",
+  ].join("\n\n"), "text/markdown");
+  assert.equal(collectEvidence([doc], checkedAt).some(f => f.kind === "pkce"), false);
+});
+
+test("a bare app name uses an exact product entity and its current official website", async t => {
+  const responses = [
+    {search: [
+      {id: "Q12", label: "Parchment", description: "journaling app for iOS and Android"},
+      {id: "Q13", label: "Parchment", description: "family name"},
+      {id: "Q14", label: "Parchment Plus", description: "journaling platform"},
+    ]},
+    {entities: {Q12: {claims: {P856: [
+      {rank: "deprecated", mainsnak: {datavalue: {value: "https://old-parchment.com/"}}},
+      {rank: "normal", mainsnak: {datavalue: {value: "https://parchment-journals.net/"}}},
+    ]}}}},
+  ];
+  t.mock.method(globalThis, "fetch", async () => Response.json(responses.shift()));
+  const product = await resolveProvider("Parchment", new AbortController().signal);
+  assert.equal(product.site, "parchment-journals.net");
+  assert.equal(responses.length, 0);
+});
+
+test("multiple current official sites for an exact bare-name result require clarification", async t => {
+  const responses = [
+    {search: [{id: "Q12", label: "Parchment", description: "journaling software"}]},
+    {entities: {Q12: {claims: {P856: [
+      {rank: "normal", mainsnak: {datavalue: {value: "https://first-journal.net/"}}},
+      {rank: "normal", mainsnak: {datavalue: {value: "https://second-journal.org/"}}},
+    ]}}}},
+  ];
+  t.mock.method(globalThis, "fetch", async () => Response.json(responses.shift()));
+  await assert.rejects(resolveProvider("Parchment", new AbortController().signal), error =>
+    error instanceof ProviderIdentityError && error.message.includes("first-journal.net") && error.message.includes("second-journal.org"));
 });

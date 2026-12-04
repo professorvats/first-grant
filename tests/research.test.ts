@@ -397,3 +397,21 @@ test("an OAuth provider guide outranks API operations for managing an existing a
   assert.ok(rankLink("https://docs.example.org/development/oauth2-provider/", "OAuth2 Provider") >
     rankLink("https://docs.example.org/api/operations/oauth2-app", "Update an OAuth2 application"));
 });
+
+test("a customer OAuth guide cites production registration and consent without mixing in password tests or plugin form rules", () => {
+  const doc = parseDoc("https://vendor.example/developer/oauth", [
+    "# OAuth for developers",
+    "## Prerequisites", "To get your client credentials, register a new application in the provider’s applications manager.",
+    "## Authorization request", "Direct users to the authorization endpoint with the required parameters.",
+    "## Password Grant (Development & Testing Only)", "If you have two-factor authentication enabled, create an Application Password in security settings.",
+    "Automated testing where user authorization simulation is impractical.",
+  ].join("\n\n"), "text/markdown");
+  const vendor = parseDoc("https://vendor.example/developer/marketplace/vendor-agreement", [
+    "# Developer marketplace vendor agreement", "## Implement nonces",
+    "If your plugin allows users to submit data on the public side, you must verify their identity.",
+  ].join("\n\n"), "text/markdown");
+  const facts = collectEvidence([doc, vendor], checkedAt);
+  assert.match(facts.find(f => f.kind === "registration")!.excerpt, /applications manager/);
+  assert.match(facts.find(f => f.kind === "consent")!.excerpt, /authorization endpoint/);
+  assert.ok(!facts.some(f => f.kind === "review" || /password/i.test(f.section)));
+});

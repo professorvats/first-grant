@@ -70,7 +70,7 @@ const rules: Rule[] = [
   {
     kind: "consent",
     content:
-      /\busers? (?:can |will |must |may |then |choose to )*(?:approv|authoriz|grant |consent|reviews? (?:the |your )?(?:requested )?permissions)|(?:redirect|send|prompt|ask)(?:s|ed)? (?:the |your )?(?:end )?users? [^.!?]{0,110}(?:authoriz|consent|permission|approv)|(?:authorization|consent) (?:endpoint|screen|page|dialog)[^.!?]{0,100}(?:user|approv|consent|redirect)/i,
+      /\busers? (?:can |will |must |may |then |choose to )*(?:approv|authoriz|grant |consent|reviews? (?:the |your )?(?:requested )?permissions)|(?:direct|redirect|send|prompt|ask)(?:s|ed)? (?:the |your )?(?:end )?users? [^.!?]{0,110}(?:authoriz|consent|permission|approv)|(?:authorization|consent) (?:endpoint|screen|page|dialog)[^.!?]{0,100}(?:user|approv|consent|redirect)/i,
     prefer: /authorization (?:page|endpoint)|grant permissions?|consent screen|redirects? the user/i,
   },
   {
@@ -102,7 +102,7 @@ const rules: Rule[] = [
 ];
 
 // A device, native or machine-to-machine sub-guide can sit inside the same OAuth page.
-const differentFlow = /device (?:authorization|code|grant|flow|login)|QR[- ]code|native (?:app|client)|(?:mobile|desktop) (?:app|client)|client.credentials (?:grant|flow)|implicit (?:grant|flow)|custom URL schemes|loopback address|out.of.band authentication|game launch/i;
+const differentFlow = /password (?:grant|flow)|resource.owner.password.credentials|device (?:authorization|code|grant|flow|login)|QR[- ]code|native (?:app|client)|(?:mobile|desktop) (?:app|client)|client.credentials (?:grant|flow)|implicit (?:grant|flow)|custom URL schemes|loopback address|out.of.band authentication|game launch/i;
 
 export type Fact = Source & { kind: string };
 export const userLimitBeforeApproval = /(?:limited to|up to)\s+\d[\d,]*\s+(?:(?:test|external|active)\s+)?users?\s+before\s+(?:requiring|.*?needs?|.*?must (?:get|obtain))\s+approval/i;
@@ -149,6 +149,12 @@ export function collectEvidence(pages: Doc[], checkedAt: string): Fact[] {
             )
           )
             continue;
+          if (rule.kind === "registration" && /application[ -]password/i.test(text)) continue;
+          if (rule.kind === "review" || rule.kind === "wait") {
+            if (/submit (?:data|content|feedback|a form|a request)|submit.{0,30}nonce/i.test(text)) continue;
+            if (/vendor.agreement|plugin.guidelines|theme.review/i.test(pageContext) &&
+              !/oauth|third.party app|developer app|client registration/i.test(text)) continue;
+          }
           const identityRead = rule.kind === "test" &&
             /(?:\/me\b|\/(?:accounts|users)\/verify_credentials\b|GET\s+\/(?:v\d+\/)?(?:users?\/me|me|profile)\b)/i.test(text) &&
             !/revoke|delete|remove|deactivat|client.credentials|\b(?:POST|PUT|DELETE|PATCH)\b/i.test(text);

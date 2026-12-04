@@ -216,3 +216,15 @@ test("an internal test exemption and listing response estimate leave public laun
   assert.ok(guide.unknowns.some((s) => s.includes("direct customer installs")));
   assert.ok(guide.sources.every((s) => !s.excerpt.includes("<")));
 });
+
+test("an applicant deadline does not establish provider review time", () => {
+  const doc = parseDoc(
+    "https://docs.parchment.com/api/developer",
+    "# API developer guide\n\n## Production approval\n\nOnce your app has connected 50 users, you will have two weeks to apply for and receive production status approval.",
+    "text/markdown",
+  );
+  assert.equal(
+    collectEvidence([doc], checkedAt).some((f) => f.kind === "wait"),
+    false,
+  );
+});

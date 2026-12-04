@@ -113,6 +113,13 @@ export function collectEvidence(pages: Doc[], checkedAt: string): Fact[] {
             continue;
           if (!rule.content.test(text)) continue;
           if (
+            rule.kind === "wait" &&
+            /(?:days?|weeks?|hours?) (?:in which )?to (?:apply|submit|reapply|respond|file)|(?:apply|submit|reapply) within|before (?:your|the) .{0,35}(?:expires?|deadline)|must .{0,30}within/i.test(
+              text,
+            )
+          )
+            continue;
+          if (
             /^(?:for example|as an example|imagine|suppose)\b/i.test(text) ||
             /sample app|example (?:application|workflow|configuration)/i.test(
               block.heading,

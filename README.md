@@ -41,7 +41,7 @@ flowchart LR
 
 - **Live research.** The researcher resolves the provider, follows its developer links and documentation indexes, and makes a bounded follow-up for missing evidence. A model, when configured, drafts concrete instructions. A separate pass checks the draft against the captured passages. With no model key, the app constructs steps from those passages and labels the result as extractive. Both modes do live retrieval. Unknown requirements remain visible.
 - **One guide format.** Three ready providers cover six scenarios. A new guide carries the same fields, including dated sources, owner, prerequisites or actions, completion checks, blockers and unknowns. A new research run produces a new immutable link. Checklist progress and Linear form details stay in the browser.
-- **Deployment.** The Node app supports PostgreSQL and a local SQLite default. The public Sites deployment packages the same React components and research API into a Worker using durable D1 storage. Build the hosted bundle with `npm run build:hosted`. The API streams newline-delimited JSON progress and then the immutable guide ID. Opening a shared guide requires no login.
+- **Deployment.** The Node app supports PostgreSQL and a local SQLite default. The public Sites deployment packages the same React components and research API into a Worker using durable D1 storage. Build the hosted bundle with `npm run build:hosted`. Exercise its real Worker, database, and browser flows with `npm run verify:hosted -- --browser --live` after installing Playwright Chromium. The API streams newline-delimited JSON progress and then the immutable guide ID. Opening a shared guide requires no login.
 
 ## Evidence and limits
 

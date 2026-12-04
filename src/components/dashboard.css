@@ -57,3 +57,8 @@
   .fg-library-search { padding-bottom: 1.1rem; }
   .fg-board-tools { justify-content: flex-start; }
 }
+
+.fg-research-receipt { margin-bottom: 1rem; border-bottom: 1px solid var(--border); padding: .5rem 0 .9rem; font-size: .875rem; }
+.fg-research-receipt summary { cursor: pointer; font-weight: 550; }
+.fg-research-receipt ol { padding-left: 1.3rem; margin-top: .65rem; list-style: decimal; color: var(--muted-foreground); }
+.fg-research-receipt li + li { margin-top: .25rem; }

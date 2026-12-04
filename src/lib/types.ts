@@ -64,4 +64,5 @@ export interface ResearchEvent {
   type: "progress" | "complete" | "error";
   message: string;
   versionId?: string;
+  shareUrl?: string;
 }

@@ -547,6 +547,30 @@ try {
   assert.match(await (await fetch(base + "/?view=process")).text(), /The OAuth process/);
   if (process.argv.includes("--browser")) {
     browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {});
+    const searchProbe = await browser.newPage();
+    const researchRequests = [];
+    await searchProbe.route("**/api/research", route => {
+      researchRequests.push(route.request().postDataJSON());
+      return route.fulfill({ status: 200, contentType: "application/x-ndjson",
+        body: [
+          JSON.stringify({ type: "progress", message: "Checking the official documentation." }),
+          JSON.stringify({ type: "complete", versionId: "notion-direct-v1", message: "Guide ready." }),
+        ].join("\n") + "\n" });
+    });
+    for (const [term, submit] of [["Not", "enter"], ["https://provider.example.org/dev/oauth", "button"], ["Notion", "button"]]) {
+      await searchProbe.goto(base);
+      const field = searchProbe.getByRole("combobox", { name: "Search providers by name or website" });
+      await field.fill(term);
+      if (submit === "enter") await field.press("Enter");
+      else await searchProbe.getByRole("button", { name: "Research app" }).click();
+      await searchProbe.waitForURL("**/?guide=notion-direct-v1");
+      assert.equal(researchRequests.at(-1).query, term);
+      assert.equal(researchRequests.at(-1).refresh, true);
+      await searchProbe.getByText("Research complete · View activity").click();
+      await expect(searchProbe.getByText("Checking the official documentation.")).toBeVisible();
+    }
+    assert.equal(researchRequests.length, 3);
+    await searchProbe.close();
     const dashboard = await browser.newPage();
     await dashboard.goto(base);
     await expect(dashboard.getByRole("heading", { name: "Integration dashboard" })).toBeVisible();
@@ -558,7 +582,7 @@ try {
     await dashboard.keyboard.press("Escape");
     await dashboard.getByRole("combobox", { name: "Guide to check" }).click();
     await dashboard.getByRole("option", { name: "Linear · Test in my workspace", exact: true }).click();
-    await dashboard.getByRole("button", { name: "Run agent" }).click();
+    await dashboard.getByRole("button", { name: "Run check" }).click();
     await dashboard.waitForURL("**/?guide=linear-private-v1");
     await expect(dashboard.locator("[data-agent-run]")).toContainText("OAuth callback URL");
     const file = dashboard.waitForEvent("download");
@@ -581,7 +605,7 @@ try {
     const documentId = await page.evaluate(() => window.__firstGrantDocument = crypto.randomUUID());
     const query = page.getByRole("combobox", { name: "Search providers by name or website" });
     await query.fill("Notion");
-    await query.press("Enter");
+    await page.getByRole("option", { name: /Notion.*Open guide/i }).first().click();
     await page.waitForURL("**/?guide=notion-direct-v1");
     await page.getByRole("combobox", { name: "Setup option" }).click();
     await page.getByRole("option", { name: /Marketplace/i }).click();
@@ -723,7 +747,7 @@ try {
       const sharedUrl = await sharedGuideUrl(page, base);
       assert.equal(guide.toolkitSlug, "dropbox");
       assert.ok(guide.sources.some(source => new URL(source.url).hostname === "docs.composio.dev"));
-      assert.deepEqual(posts, [{ query: "Dropbox", toolkitSlug: "dropbox", refresh: false }]);
+      assert.deepEqual(posts, [{ query: "Dropbox", toolkitSlug: "dropbox", refresh: true }]);
       await page.getByRole("button", { name: "Search providers", exact: true }).click();
       await page.getByRole("dialog").getByRole("combobox").fill("Dropbox");
       await page.getByRole("option", { name: /Dropbox.*Open guide/i }).click();

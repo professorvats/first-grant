@@ -24,7 +24,7 @@ try {
       for await (const part of process.stdin) raw += part;
     }
     const operation = operations[command];
-    print(await operation.run(operation.inputSchema.parse(JSON.parse(raw || "{}"))));
+    print(await operation.run(operation.inputSchema.parse(JSON.parse(raw || "{}")), undefined, message => console.error(message)));
   }
 } catch (error) {
   console.error(error.message);

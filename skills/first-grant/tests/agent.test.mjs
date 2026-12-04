@@ -97,3 +97,35 @@ test("standalone questions are searchable without a guide", async t => {
   assert.deepEqual(await run("read", JSON.stringify({id:note.id})), {root:note,updates:[]});
   await assert.rejects(run("remember", JSON.stringify({question:"An update?",answer:"Yes",relatedId:"11111111-1111-4111-8111-111111111111"})), /not found/);
 });
+
+test("MCP reports live research before the guide exists, then returns the shareable version", async t => {
+  const { dir, run } = await sandbox(t);
+  const guide = { provider: "Example", versionId: "example-live", summary: "Connect Example using OAuth." };
+  let completeResearch;
+  const api = createServer(async (req, res) => {
+    if (req.url === "/api/research") {
+      for await (const _ of req) { /* consume request */ }
+      res.write(JSON.stringify({ type: "progress", message: "Reading official documentation" }) + "\n");
+      completeResearch = () => res.end(JSON.stringify({ type: "complete", versionId: guide.versionId }) + "\n");
+    } else res.end(JSON.stringify({guide}));
+  }).listen(0, "127.0.0.1");
+  await once(api, "listening");
+  const base = "http://127.0.0.1:" + api.address().port;
+  const config = (await run("config", dir, {FIRST_GRANT_URL:base})).mcpServers["first-grant"];
+  const client = new Client({name: "live-progress-test", version:"1"});
+  try {
+    await client.connect(new StdioClientTransport(config));
+    const updates = [];
+    const response = await client.callTool({ name:"first_grant_lookup", arguments:{provider:"Example",refresh:true} }, undefined, {
+      timeout:5000, onprogress: event => { updates.push(event.message); completeResearch(); },
+    });
+    assert.deepEqual(updates, ["Reading official documentation"]);
+    assert.ok(!response.isError, response.content[0].text);
+    assert.equal(JSON.parse(response.content[0].text).guideUrl, base + "/?guide=example-live");
+  } finally {
+    completeResearch?.();
+    await client.close();
+    api.closeAllConnections();
+    await new Promise(resolve => api.close(resolve));
+  }
+});

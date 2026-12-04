@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { ProviderIdentityError, resolveProvider } from "../src/lib/research/discovery";
 import { collectEvidence } from "../src/lib/research/evidence";
 import { deriveGuide } from "../src/lib/research/extractive";
-import { parseDoc } from "../src/lib/research/document";
+import { parseDoc, rankLink } from "../src/lib/research/document";
 import { refineGuide } from "../src/lib/research/model";
 import {
   publicUrl,
@@ -371,4 +371,18 @@ test("multiple current official sites for an exact bare-name result require clar
   t.mock.method(globalThis, "fetch", async () => Response.json(responses.shift()));
   await assert.rejects(resolveProvider("Parchment", new AbortController().signal), error =>
     error instanceof ProviderIdentityError && error.message.includes("first-journal.net") && error.message.includes("second-journal.org"));
+});
+
+test("a product described by its function can be identified by an exact official domain", async t => {
+  const responses = [
+    { search: [{id: "Q12", label: "Gitea", description: "free forge based on git written in Go"}] },
+    { entities: { Q12: { claims: { P856: [{rank: "normal", mainsnak: {datavalue: {value: "https://about.gitea.com/"}}}] } } } },
+  ];
+  t.mock.method(globalThis, "fetch", async () => Response.json(responses.shift()));
+  assert.equal((await resolveProvider("Gitea", new AbortController().signal)).site, "gitea.com");
+});
+
+test("an OAuth provider guide outranks API operations for managing an existing app", () => {
+  assert.ok(rankLink("https://docs.example.org/development/oauth2-provider/", "OAuth2 Provider") >
+    rankLink("https://docs.example.org/api/operations/oauth2-app", "Update an OAuth2 application"));
 });

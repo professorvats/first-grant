@@ -24,6 +24,7 @@ export function useGuideResearch(onSaved: (id: string) => void) {
   const [term, setTerm] = useState("");
   const [running, setRunning] = useState(false);
   const [events, setEvents] = useState<string[]>([]);
+  const [completedId, setCompletedId] = useState("");
   const [error, setError] = useState("");
   const lastRequest = useRef<{
     query: string;
@@ -39,6 +40,7 @@ export function useGuideResearch(onSaved: (id: string) => void) {
     setRunning(false);
     setError("");
     setTerm("");
+    setCompletedId("");
     setEvents([]);
   }
 
@@ -54,6 +56,7 @@ export function useGuideResearch(onSaved: (id: string) => void) {
     active.current = controller;
     lastRequest.current = { query, scenario, toolkitSlug, refresh };
     setTerm(query);
+    setCompletedId("");
     setEvents([]);
     setError("");
     setRunning(true);
@@ -99,6 +102,7 @@ export function useGuideResearch(onSaved: (id: string) => void) {
         }
         if (event.type === "complete" && event.versionId) {
           saved = true;
+          setCompletedId(event.versionId);
           setTerm("");
           onSaved(event.versionId);
         }
@@ -136,6 +140,7 @@ export function useGuideResearch(onSaved: (id: string) => void) {
   }
   return {
     term,
+    completedId,
     running,
     events,
     error,
@@ -153,10 +158,18 @@ export function useGuideResearch(onSaved: (id: string) => void) {
 
 export function ResearchActivity({
   research,
+  guideId,
 }: {
+  guideId?: string | null;
   research: ReturnType<typeof useGuideResearch>;
 }) {
-  if (!research.term) return null;
+  if (!research.term) {
+    if (!guideId || research.completedId !== guideId || !research.events.length) return null;
+    return <details className="fg-research-receipt">
+      <summary>Research complete · View activity</summary>
+      <ol>{research.events.map((message, index) => <li key={index}>{message}</li>)}</ol>
+    </details>;
+  }
   if (research.error)
     return (
       <Alert className="fg-research-error" role="alert">

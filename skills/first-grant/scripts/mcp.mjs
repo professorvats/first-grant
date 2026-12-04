@@ -15,7 +15,12 @@ for (const [name, spec] of Object.entries(operations)) {
     description: spec.description, inputSchema: spec.inputSchema,
   }, async (input, context) => {
     try {
-      const result = await spec.run(input, context.signal);
+      let progress = 0;
+      const token = context._meta?.progressToken;
+      const notify = token === undefined ? undefined : message => context.sendNotification({
+        method: "notifications/progress", params: { progressToken: token, progress: ++progress, message },
+      });
+      const result = await spec.run(input, context.signal, notify);
       return { content: [{ type: "text", text: JSON.stringify(result) }] };
     } catch (error) {
       return { isError: true, content: [{ type: "text", text: error.message }] };

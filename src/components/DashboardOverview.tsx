@@ -55,11 +55,11 @@ export function DashboardOverview({ providers, onOpenGuide, onRunAgent }: { prov
   const passed = recent?.filter(item => item.status === "verified").length ?? 0;
   return <>
     {selected && <section className="fg-agent-launch" aria-labelledby="launch-title">
-      <div><h2 id="launch-title">Run a setup check</h2><p>Choose a guide to check its evidence and find your next task.</p></div>
+      <div><h2 id="launch-title">Check a saved guide</h2><p>Recheck a saved guide’s evidence and find the next task.</p></div>
       <div className="fg-launch-controls"><Select value={selected} onValueChange={setChoice}>
         <SelectTrigger aria-label="Guide to check"><SelectValue /></SelectTrigger>
         <SelectContent>{options.map(o => <SelectItem value={o.id} key={o.id}>{o.label}</SelectItem>)}</SelectContent>
-      </Select><Button onClick={() => onRunAgent(selected)}>Run agent</Button></div>
+      </Select><Button onClick={() => onRunAgent(selected)}>Run check</Button></div>
     </section>}
     <section className="fg-overview-grid" aria-label="Workspace overview">
       <article className="fg-metric-panel">

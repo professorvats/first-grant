@@ -1,3 +1,5 @@
+import { Readable } from "node:stream";
+import { createInterface } from "node:readline";
 import { z } from "zod";
 import { entry, readThread, saveEntry, searchMemory } from "./memory.mjs";
 
@@ -6,7 +8,7 @@ const memoryId = z.uuidv4();
 const provider = z.string().trim().min(1).max(256);
 const publicSite = "https://first-grant-oauth-guides.sandycider8.chatgpt.site";
 
-async function lookup({ provider, question, toolkitSlug, refresh }, signal) {
+async function lookup({ provider, question, toolkitSlug, refresh }, signal, onProgress) {
   const origin = new URL(process.env.FIRST_GRANT_URL || publicSite).origin;
   const timeout = AbortSignal.timeout(165000);
   const options = { signal: signal ? AbortSignal.any([signal, timeout]) : timeout };
@@ -19,9 +21,13 @@ async function lookup({ provider, question, toolkitSlug, refresh }, signal) {
     throw new Error(problem.error || "First Grant lookup returned HTTP " + research.status);
   }
   let versionId;
-  for (const line of (await research.text()).trim().split(/\r?\n/)) {
+  if (!research.body) throw new Error("The research stream was unavailable.");
+  const lines = createInterface({ input: Readable.fromWeb(research.body), crlfDelay: Infinity });
+  for await (const line of lines) {
+    if (!line.trim()) continue;
     const event = JSON.parse(line);
     if (event.type === "error") throw new Error(event.message);
+    if (event.type === "progress") await onProgress?.(event.message);
     if (event.type === "complete") versionId = event.versionId;
   }
   if (typeof versionId !== "string" || !/^[a-zA-Z0-9-]{1,100}$/.test(versionId)) throw new Error("Research ended without a guide ID.");

@@ -1,5 +1,5 @@
 import { isIP } from "node:net";
-import { getDirectoryEntry } from "./directory-search";
+import { directoryEntryByName, getDirectoryEntry } from "./directory-search";
 
 function parsePublicQuery(raw: unknown) {
   if (typeof raw !== "string") throw new Error("Enter a provider name or its public website.");
@@ -31,9 +31,10 @@ export function parseResearchInput(input: unknown) {
   }
   const query = toolkit?.name ?? parsePublicQuery(value.query);
   if (value.scenario !== undefined && (typeof value.scenario !== "string" || !/^[a-z0-9-]{1,90}$/i.test(value.scenario))) {
-    throw new Error("Choose a scenario from the guide.");
+    throw new Error("Choose a setup option from the guide.");
   }
-  return { query, toolkit, scenarioId: value.scenario as string | undefined, refresh: value.refresh === true };
+  const target = toolkit ?? (value.scenario === undefined ? directoryEntryByName(query) : undefined);
+  return { query, toolkit: target, scenarioId: value.scenario as string | undefined, refresh: value.refresh === true };
 }
 
 

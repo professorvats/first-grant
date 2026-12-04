@@ -73,9 +73,17 @@ test("selecting a saved directory entry opens the exact version without starting
   }));
   const scenario = catalog([]).find(row => row.slug === "notion")!.scenarios[1];
   const actual = await lookup({ toolkitSlug: "notion", scenario: scenario.id });
-  assert.deepEqual(await actual.json(), { type: "complete", message: "Opened the saved guide.", versionId: scenario.versionId });
+  assert.deepEqual(await actual.json(), { type: "complete", message: "Opened the saved guide.", versionId: scenario.versionId, shareUrl: "https://example.com/?guide=" + scenario.versionId });
   const drive = await lookup({ toolkitSlug: "googledrive" });
   assert.equal((await drive.json()).versionId, "drive-picked-v1");
   assert.equal((await lookup({ toolkitSlug: "googledrive", scenario: "whole-drive" })).status, 400);
   assert.equal((await lookup({ toolkitSlug: "googledrive", scenario: "fictional" })).status, 400);
+});
+
+test("plain names resolve exact directory products and documentation URLs keep their original research entry", () => {
+  assert.equal(parseResearchInput({query:"Twitch"}).toolkit?.slug, "twitch");
+  assert.equal(parseResearchInput({query:"Twit"}).toolkit, undefined);
+  const docs = "https://docs.gitea.com/development/oauth2-provider/";
+  assert.equal(parseResearchInput({query:docs}).query, docs);
+  assert.equal(parseResearchInput({query:docs}).toolkit, undefined);
 });

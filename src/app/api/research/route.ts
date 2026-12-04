@@ -1,4 +1,5 @@
 import { matchSavedGuide } from "@/lib/catalog";
+import { workspaceHref } from "@/lib/workspace-location";
 import { checkedGuide } from "@/lib/checked-guide";
 import { savedDirectoryProvider } from "@/lib/directory-search";
 import { researchGuide, ProviderIdentityError } from "@/lib/research";
@@ -41,12 +42,16 @@ export async function POST(request: Request) {
   const savedId = input.toolkit
     ? (input.scenarioId ? matched?.scenarios.find(s => s.id === input.scenarioId) : matched?.scenarios[0])?.versionId
     : matchSavedGuide(providers, input.query, input.scenarioId);
+  const completed = (versionId: string, message: string): ResearchEvent => ({
+    type: "complete", message, versionId,
+    shareUrl: new URL(workspaceHref("guide", versionId), request.url).href,
+  });
   const cached = !input.refresh && savedId;
-  if (cached) return new Response(JSON.stringify({ type: "complete", message: "Opened the saved guide.", versionId: cached }) + "\n", { headers });
+  if (cached) return new Response(JSON.stringify(completed(cached, "Opened the saved guide.")) + "\n", { headers });
   let scenario = "A server-side web app connecting external users' accounts";
   if (input.scenarioId) {
     const known = (matched ? [matched] : providers).flatMap(p => p.scenarios).find(s => s.versionId === savedId);
-    if (!known && !(input.refresh && !input.toolkit && input.scenarioId === "external-web")) return Response.json({ error: "Choose an available scenario or research this provider without one." }, { status: 400 });
+    if (!known && !(input.refresh && !input.toolkit && input.scenarioId === "external-web")) return Response.json({ error: "Choose an available setup option or research the app without one." }, { status: 400 });
     if (known) scenario = known.label;
   }
   const q = quota();
@@ -76,7 +81,7 @@ export async function POST(request: Request) {
         const versions = [researched, ...alternatives].map(guide => checkedGuide(guide));
         const guide = versions.find(g => g.scenarioId === input.scenarioId) ?? versions[0];
         await saveGuides(versions);
-        send({ type: "complete", message: guide.status === "partial" ? "Saved findings and open questions." : "Guide ready.", versionId: guide.versionId });
+        send(completed(guide.versionId, guide.status === "partial" ? "Saved findings and open questions." : "Guide ready."));
       } catch (error) {
         console.error("Research failed:", error instanceof Error ? error.name : "Error");
         send({ type: "error", message: error instanceof ProviderIdentityError ? error.message : abort.signal.aborted ? "Research timed out. Retry with the official developer documentation URL." :

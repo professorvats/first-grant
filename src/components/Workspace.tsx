@@ -352,7 +352,7 @@ export function Workspace({
           </Button>
         </header>
         <div id="workspace-main" className="fg-workspace-main" tabIndex={-1}>
-          <ResearchActivity research={research} />
+          <ResearchActivity research={research} guideId={nav.view === "guide" ? nav.guideId : null} />
           {nav.view === "library" && (
             <HomeContent
               onRunAgent={id => openGuide(id, true)}

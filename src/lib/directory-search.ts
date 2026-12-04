@@ -54,6 +54,14 @@ function matchWebsite(term: string) {
   return matches.length === 1 ? matches[0].entry : undefined;
 }
 
+export function directoryEntryByName(value: string) {
+  if (/[/:.?@#]/.test(value)) return undefined;
+  const needle = normalize(value);
+  if (!needle) return undefined;
+  const matches = searchRows.filter(row => matchRank(row, needle) === 0);
+  return matches.length === 1 ? matches[0].entry : undefined;
+}
+
 export function getDirectoryEntry(slug: string) {
   return bySlug.get(slug);
 }

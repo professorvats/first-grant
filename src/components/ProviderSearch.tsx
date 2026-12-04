@@ -22,6 +22,7 @@ export type StartResearch = (
   query: string,
   scenario?: string,
   toolkitSlug?: string,
+  refresh?: boolean,
 ) => void;
 
 type Suggestion = {
@@ -260,19 +261,15 @@ export function ProviderSearch({
     exactDirectory && !exactSaved
       ? [directoryGroup, savedGroup]
       : [savedGroup, directoryGroup];
-  if (trimmed && !exactSaved && !exactDirectory) {
-    const liveGroup = {
-      label: "Web research",
-      choices: [
-        {
-          value: "custom-lookup",
-          title: trimmed,
-          detail: "Research official documentation for this name or website",
-        },
-      ],
-    };
-    if (website) groups.unshift(liveGroup);
-    else groups.push(liveGroup);
+  const typedLookup: Suggestion = {
+    value: "custom-lookup",
+    title: trimmed,
+    detail: "Investigate official sources and generate a shareable guide",
+    // Keep a pasted documentation URL intact, even if its domain is in the directory.
+    toolkitSlug: !website && exactDirectory ? directory[0].toolkitSlug : undefined,
+  };
+  if (trimmed && (website || exactSaved || !exactDirectory)) {
+    groups.unshift({ label: "Live research", choices: [typedLookup] });
   }
   const choices = groups.flatMap((group) => group.choices);
   const active =
@@ -285,8 +282,9 @@ export function ProviderSearch({
       return;
     }
     setOpen(false);
+    input.current?.blur();
     if (option.guideId) onOpenGuide(option.guideId);
-    else onResearch(option.title, undefined, option.toolkitSlug);
+    else onResearch(option.title, undefined, option.toolkitSlug, true);
   }
 
   return (
@@ -343,10 +341,10 @@ export function ProviderSearch({
                   input.current?.focus();
                   return;
                 }
-                select(active);
+                select(typedLookup);
               }}
             >
-              Find guide
+              Research app
               <ArrowRight size={15} />
             </Button>
           )}

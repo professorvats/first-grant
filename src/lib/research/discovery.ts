@@ -114,20 +114,16 @@ export async function resolveProvider(
     { action: "wbsearchentities", search: input, language: "en", limit: "10" },
     signal,
   );
-  const compatible = (page.search ?? []).filter(
-    (item: { label: string; description?: string }) =>
-      compactName(item.label) === compactName(input) &&
-      /software|company|application|\bapps?\b|service|tool|platform|website|product|business|organization|network|collaboration/i.test(
-        item.description ?? "",
-      ),
-  );
+  type EntityMatch = { id: string; label: string; description?: string };
+  const compatible: EntityMatch[] = (page.search ?? []).filter(
+    (item: EntityMatch) => compactName(item.label) === compactName(input),
+  ).slice(0, 10);
   if (compatible.length) {
     const entities = await wiki(
       {
         action: "wbgetentities",
         ids: compatible
-          .slice(0, 5)
-          .map((item: { id: string }) => item.id)
+          .map(item => item.id)
           .join("|"),
         props: "claims",
       },
@@ -141,8 +137,14 @@ export async function resolveProvider(
         if (typeof raw !== "string" || statement.rank === "deprecated")
           continue;
         const url = publicUrl(raw.replace(/^http:/, "https:"));
-        if (!url || candidates.some((i) => i.site === siteOf(url))) continue;
-        candidates.push({ name: item.label, site: siteOf(url), entry: url });
+        if (!url) continue;
+        const site = siteOf(url);
+        // Some exact products are described by their function ("chess server", "Git forge").
+        // An official website whose registered domain matches the product also establishes identity.
+        const brandedSite = compactName(site.split(".")[0]) === compactName(input);
+        const product = /software|company|application|\bapps?\b|service|tool|platform|website|product|business|organization|network|collaboration/i.test(item.description ?? "");
+        if ((!product && !brandedSite) || candidates.some(i => i.site === site)) continue;
+        candidates.push({ name: item.label, site, entry: url });
       }
     }
     if (candidates.length === 1) return candidates[0];
@@ -296,6 +298,8 @@ export async function gatherDocs(
   await Promise.all([
     search(false),
     getPage(identity.entry.href, true),
+    // The documentation home can expose a provider guide even without an llms.txt index.
+    getPage("https://docs." + identity.site + "/"),
     ...Array.from(new Set(origins)).map((base) => getPage(base + "/llms.txt")),
   ]);
   const developerHubs = [...candidates.values()]

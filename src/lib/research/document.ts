@@ -211,6 +211,7 @@ export function rankLink(url: string, title: string, review = false): number {
   )
     score += 3;
   if (/oauth|o-auth/.test(text)) score += 10;
+  if (/oauth(?:[ -]?2(?:\.0)?)?[ /_-]+provider|authorization[ /_-]+code[ /_-]+(?:flow|grant)|oauth[ /_-]+quickstart/.test(text)) score += 13;
   if (
     /register.{0,20}app|creat.{0,15}app|build.{0,15}app|app.{0,15}registr|app.manifest/.test(
       text,

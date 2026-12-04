@@ -45,7 +45,7 @@ export function HomeContent({ providers, onOpenGuide, onResearch, onRunAgent }: 
       <section className="fg-library-search" aria-labelledby="library-title">
         <div className="fg-dashboard-title"><h1 id="library-title">Integration dashboard</h1><AgentConnection /></div>
         <p>
-          Find an app by name or website to research its OAuth setup and approval requirements.
+          Enter any app name or its official docs URL. The agent researches its OAuth setup and saves a guide you can share.
         </p>
         <ProviderSearch
           providers={providers}

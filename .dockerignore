@@ -1,0 +1,7 @@
+.git
+node_modules
+.next
+.first-grant
+.env*
+*.tsbuildinfo
+test-results

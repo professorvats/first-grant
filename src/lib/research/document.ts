@@ -1,0 +1,187 @@
+import { load } from "cheerio/slim";
+import { publicUrl } from "./network";
+
+export interface Doc {
+  url: string;
+  title: string;
+  links: { url: string; title: string }[];
+  blocks: { heading: string; text: string }[];
+}
+
+export function clean(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
+}
+
+export function parseDoc(url: string, body: string, mime: string): Doc {
+  const doc: Doc = { url, title: new URL(url).hostname, blocks: [], links: [] };
+  const addLink = (href: string, title: string) => {
+    try {
+      const target = publicUrl(new URL(href, url).href);
+      if (target && !doc.links.some((link) => link.url === target.href))
+        doc.links.push({ url: target.href, title: clean(title).slice(0, 180) });
+    } catch {
+      /* Ignore malformed links inside provider pages. */
+    }
+  };
+  let heading = "Documentation";
+  const addText = (value: string) => {
+    const text = clean(value);
+    if (text.length < 24 || text.length > 4000) return;
+    if (!doc.blocks.some((block) => block.text === text))
+      doc.blocks.push({ heading, text });
+  };
+  if (
+    mime.includes("json") ||
+    (/\.json$/.test(new URL(url).pathname) && !mime.includes("openapi"))
+  ) {
+    try {
+      const spec = JSON.parse(body);
+      if (!(spec.openapi || spec.swagger)) return doc;
+      // OpenAPI documents often embed the provider's developer manual as Markdown.
+      const chapters = [
+        spec.info,
+        ...(Array.isArray(spec.tags) ? spec.tags : []),
+      ]
+        .filter((chapter) => typeof chapter?.description === "string")
+        .map(
+          (chapter) =>
+            "# " +
+            (chapter.name || chapter.title || "Developer documentation") +
+            "\n\n" +
+            chapter.description,
+        );
+      return parseDoc(url, chapters.join("\n\n"), "text/markdown; openapi");
+    } catch {
+      return doc;
+    }
+  }
+  if (mime.includes("html")) {
+    const $ = load(body);
+    doc.title = clean(
+      $("title").first().text() || $("h1").first().text() || doc.title,
+    ).slice(0, 180);
+    $("script,style,noscript,template,svg").remove();
+    $("a[href]").each((_, e) => addLink($(e).attr("href") ?? "", $(e).text()));
+    $(
+      "nav, aside, footer, header, [role=navigation], pre, button, form",
+    ).remove();
+    const root = $("article").length
+      ? $("article").first()
+      : $("main").length
+        ? $("main").first()
+        : $("body");
+    root.find("h1,h2,h3,h4,p,li,tr,dd").each((_, el) => {
+      const value = clean($(el).text());
+      if (/^h[1-4]$/.test(el.tagName)) heading = value.slice(0, 100);
+      else if (el.tagName !== "li" || $(el).find("p,li").length === 0)
+        addText(value);
+    });
+  } else {
+    let paragraph: string[] = [];
+    const flush = () => {
+      if (paragraph.length)
+        addText(
+          paragraph
+            .join(" ")
+            .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+            .replace(
+              /<\/?(?:Callout|CardGroup|Card|Tabs?|Badge|Steps?|Accordion|Note|Warning|Info|Tip|Image|div|p|br)\b[^>]*>/gi,
+              "",
+            )
+            .replace(/[*`]/g, ""),
+        );
+      paragraph = [];
+    };
+    let code = false;
+    for (const raw of body.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (line.startsWith("```")) {
+        flush();
+        code = !code;
+        continue;
+      }
+      if (code) continue;
+      for (const m of line.matchAll(/\[([^\[\]]*)\]\(([^\s)]+)\)/g))
+        addLink(m[2], m[1]);
+      if (/^#{1,5}\s/.test(line)) {
+        flush();
+        heading = clean(line.replace(/^#+\s*/, "")).slice(0, 100);
+        if (line.startsWith("# ") && doc.title === new URL(url).hostname)
+          doc.title = heading;
+      } else if (!line || line.startsWith("|")) {
+        flush();
+      } else if (/^[-*] |^\d+\. /.test(line)) {
+        flush();
+        paragraph = [line.replace(/^[-*] |^\d+\. /, "")];
+      } else paragraph.push(line);
+    }
+    flush();
+  }
+  return doc;
+}
+
+// Prefer provider links describing how to register, authorize, test, and distribute a client.
+export function rankLink(url: string, title: string, review = false): number {
+  const target = new URL(url);
+  const text = (target.pathname + " " + title).toLowerCase();
+  if (
+    /\.(jpg|png|svg|css|js|pdf|zip|mp4|xml)$/i.test(target.pathname) ||
+    /\/api\/v\d\/|changelog|blog|community|forum|support\/tickets|\/login\b|\/signin\b/.test(
+      text,
+    )
+  )
+    return -20;
+  if (
+    /2-factor|two-factor|multi-factor|single.sign.on|\/(?:resources|customers|blog|integrations)\//.test(
+      text,
+    )
+  )
+    return -10;
+  let score = 0;
+  if (
+    /^(?:developers?|documentation|api docs|api documentation|developer documentation|guides|authentication|oauth|api reference)$/i.test(
+      title.trim(),
+    )
+  )
+    score += 6;
+  if (
+    /^\/(?:developers?|docs)(?:\/|$)|^(?:developers?|docs)\./.test(
+      target.pathname,
+    ) ||
+    /^(?:developers?|docs)\./.test(target.hostname)
+  )
+    score += 3;
+  if (/oauth|o-auth/.test(text)) score += 10;
+  if (
+    /register.{0,20}app|creat.{0,15}app|build.{0,15}app|app.{0,15}registr|app.manifest/.test(
+      text,
+    )
+  )
+    score += 8;
+  if (/authorization|authentication|authorize|authenticat/.test(text))
+    score += 5;
+  if (
+    /app.{0,20}(review|approv|distribut|publish)|(?:review|distribut|publish).{0,20}app|production.access|marketplace/.test(
+      text,
+    )
+  )
+    score += review ? 18 : 8;
+  if (
+    /developer|\/docs\b|documentation|\/api\b/.test(
+      text + " " + target.hostname,
+    )
+  )
+    score += 2;
+  if (
+    /single.sign.on|saml|social.login|authenticate.with|sign.in.with|\/operations\/|\/reference\//.test(
+      text,
+    )
+  )
+    score -= 6;
+  if (
+    /token|client.credentials|revoke/.test(text) &&
+    !/register|create/.test(text)
+  )
+    score -= 3;
+  return score;
+}

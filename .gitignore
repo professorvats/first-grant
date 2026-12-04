@@ -1,0 +1,11 @@
+node_modules/
+.next/
+.first-grant/
+.env*
+!.env.example
+*.tsbuildinfo
+.DS_Store
+playwright-report/
+test-results/
+
+dist/

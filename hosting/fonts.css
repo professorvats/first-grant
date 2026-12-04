@@ -1,0 +1,4 @@
+@font-face { font-family: "DM Sans"; src: url("../src/components/fonts/dm-sans.woff2") format("woff2"); font-display: swap; font-weight: 100 1000; }
+@font-face { font-family: "Instrument Serif"; src: url("../src/components/fonts/instrument-serif.woff2") format("woff2"); font-display: swap; font-weight: 400; }
+@font-face { font-family: "Instrument Serif"; src: url("../src/components/fonts/instrument-serif-italic.woff2") format("woff2"); font-style: italic; font-weight: 400; font-display: swap; }
+:root { --font-sans: "DM Sans"; --font-serif: "Instrument Serif"; }

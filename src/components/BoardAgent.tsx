@@ -43,6 +43,7 @@ import {
 } from "@/lib/task-progress";
 import type { Guide, Step } from "@/lib/types";
 import styles from "./TaskBoard.module.css";
+import { BufferConnection } from "./BufferConnection";
 import { ConnectionWatch, type useConnectionWatch } from "./ConnectionWatch";
 
 const empty = () => null;
@@ -263,6 +264,7 @@ export function useBoardAgent(guide: Guide) {
     armed,
     run,
     pause,
+    recheck: execute,
   };
 }
 export type BoardAgentState = ReturnType<typeof useBoardAgent>;
@@ -347,6 +349,7 @@ export function BoardAgent({
     : handoffFor(guide, statuses);
   const showResult = !running && (result || handoffOnly || agent.armed);
   const canPause = agent.armed && (linear || connection.supported);
+  const bufferPrimary = !!connection.buffer && agent.armed && !connection.verified && connection.bufferUi.stage !== "manual";
   const observingConsent = next && next.id === connection.stepId && connection.watching;
   const config = configHandoff(guide, next, result);
   const direct =
@@ -374,6 +377,14 @@ export function BoardAgent({
   if (connection.verified) {
     title = "Test connection verified";
     summary = connection.message;
+  } else if (connection.buffer && !agent.armed) {
+    title = "Connect a Buffer test account";
+    summary = "Run the agent to prepare or resume a Buffer test connection. You’ll review consent in a new tab.";
+  } else if (bufferPrimary) {
+    const stage = connection.bufferUi.stage;
+    title = stage === "project" || stage === "choose" ? "Connect your Composio project" :
+      stage === "resume" ? "Resume your Buffer test" : stage === "uncertain" ? "Check the previous attempt" : "Connect a Buffer test account";
+    summary = connection.bufferUi.message || "Prepare a sign-in link for a test account. Consent happens in a new tab.";
   } else if (connection.watching) {
     title = "Watching test connection";
     summary = connection.message;
@@ -419,9 +430,10 @@ export function BoardAgent({
           {canPause ? "Pause agent" : running ? "Running…" : "Run agent"}
         </Button>
       </div>
+      {bufferPrimary && <BufferConnection watch={connection} />}
       {showResult && (
         <div className={styles.agentResult}>
-          <div className={styles.agentHandoff}>
+          {!bufferPrimary && <div className={styles.agentHandoff}>
             <p>
               {next ? (
                 <>
@@ -461,7 +473,7 @@ export function BoardAgent({
                   <ArrowRight />
                 </Button>
               ))}
-          </div>
+          </div>}
           {result && (
             <details className={styles.agentProof}>
               <summary>
@@ -469,7 +481,7 @@ export function BoardAgent({
               </summary>
               {summary !== result.message && <p>{result.message}</p>}
               <AgentReceipt result={result} />
-              {canPause && result.status === "blocked" && !linear && <Button size="sm" variant="outline" onClick={() => void agent.run()}>Retry check</Button>}
+              {canPause && result.status === "blocked" && !linear && <Button size="sm" variant="outline" onClick={() => void agent.recheck()}>Retry check</Button>}
             </details>
           )}
         </div>

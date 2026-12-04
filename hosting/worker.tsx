@@ -1,7 +1,9 @@
 import { renderToString } from "react-dom/server.edge";
 import { Page, type PageData } from "./page";
+import { GET as bufferReturn } from "../src/app/api/buffer-return/route";
 import { getGuide, listProviders } from "./store";
 import { validGuideId, workspaceHref, workspaceLocation } from "../src/lib/workspace-location";
+import { POST as bufferConnection } from "../src/app/api/guides/[versionId]/buffer-connection/route";
 import { POST as checkConnection } from "../src/app/api/guides/[versionId]/connection-check/route";
 import { POST as checkGuide } from "../src/app/api/guides/[versionId]/agent/route";
 import { GET as readGuide } from "../src/app/api/guides/[versionId]/route";
@@ -22,11 +24,13 @@ function asset(path: string): Response | null {
 async function serve(request: Request) {
   const url = new URL(request.url);
   const { pathname } = url;
+  if (pathname === "/api/buffer-return" && request.method === "GET") return bufferReturn();
   if (request.method === "POST" && pathname === "/api/research") return research(request);
-  const agent = /^\/api\/guides\/([a-zA-Z0-9-]{1,100})\/(agent|connection-check)\/?$/.exec(pathname);
+  const agent = /^\/api\/guides\/([a-zA-Z0-9-]{1,100})\/(agent|connection-check|buffer-connection)\/?$/.exec(pathname);
   if (agent) {
     if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
-    const action = agent[2] === "connection-check" ? checkConnection : checkGuide;
+    const actions = { "connection-check": checkConnection, "buffer-connection": bufferConnection, agent: checkGuide };
+    const action = actions[agent[2] as keyof typeof actions];
     return action(request, { params: Promise.resolve({ versionId: agent[1] }) });
   }
   if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405 });

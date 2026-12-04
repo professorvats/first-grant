@@ -3,10 +3,12 @@ import { getSeedGuide } from "../src/data/guides";
 import { catalog, latestSnapshots, matchSavedGuide } from "../src/lib/catalog";
 import type { Guide, ProviderResult } from "../src/lib/types";
 
+import { createAttemptStore } from "../src/lib/buffer-attempt-store";
+
 interface Binding {
   prepare(sql: string): {
     all<T>(): Promise<{ results: T[] }>;
-    bind(...values: string[]): { first<T>(): Promise<T | null>; run(): Promise<unknown> };
+    bind(...values: (string | null)[]): { first<T>(): Promise<T | null>; run(): Promise<unknown> };
   };
 }
 
@@ -34,3 +36,7 @@ export async function listProviders(query = ""): Promise<ProviderResult[]> {
 export async function findSavedGuide(query: string, scenarioId?: string) {
   return matchSavedGuide(await listProviders(), query, scenarioId);
 }
+
+export const bufferAttempts = createAttemptStore(async (sql, params) =>
+  db().prepare(sql).bind(...params).first<Record<string, unknown>>(),
+);

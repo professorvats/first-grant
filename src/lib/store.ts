@@ -6,6 +6,8 @@ import { catalog, latestSnapshots, matchSavedGuide } from "./catalog";
 import { getSeedGuide } from "@/data/guides";
 import type { Guide, ProviderResult } from "./types";
 
+import { attemptSchema, createAttemptStore } from "./buffer-attempt-store";
+
 const table = "first_grant_guides";
 const schema = `CREATE TABLE IF NOT EXISTS ${table} (
   version_id TEXT PRIMARY KEY,
@@ -31,6 +33,7 @@ function sqlite() {
     db.exec("PRAGMA journal_mode = WAL");
     db.exec("PRAGMA busy_timeout = 5000");
     db.exec(schema);
+    db.exec(attemptSchema);
     state.sqlite = db;
   }
   return state.sqlite;
@@ -39,7 +42,7 @@ function sqlite() {
 async function postgres() {
   const state = connections();
   state.pool ??= new Pool({ connectionString: process.env.DATABASE_URL, max: 4, connectionTimeoutMillis: 5000, allowExitOnIdle: true });
-  state.ready ??= state.pool.query(schema).catch((error: unknown) => {
+  state.ready ??= state.pool.query(schema + ";" + attemptSchema).catch((error: unknown) => {
     state.ready = undefined;
     throw error;
   });
@@ -82,3 +85,12 @@ export async function listProviders(query = ""): Promise<ProviderResult[]> {
 export async function findSavedGuide(query: string, scenarioId?: string) {
   return matchSavedGuide(await listProviders(), query, scenarioId);
 }
+
+export const bufferAttempts = createAttemptStore(async (sql, params) => {
+  if (process.env.DATABASE_URL) {
+    let index = 0;
+    const placeholders = sql.replace(/\?/g, () => "$" + ++index);
+    return (await (await postgres()).query(placeholders, params)).rows[0] ?? null;
+  }
+  return sqlite().prepare(sql).get(...params) ?? null;
+});

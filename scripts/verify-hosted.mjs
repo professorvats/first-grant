@@ -1,14 +1,20 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
 import { Miniflare } from "miniflare";
 import { checkConnectionContinuation } from "./verify-connection-watch.mjs";
+import { checkBufferStart } from "./verify-buffer-start.mjs";
 
-// Run the real Worker in workerd with an isolated D1 binding and the tracked migration.
-const sql = (await readFile(new URL("../drizzle/0000_guide_snapshots.sql", import.meta.url), "utf8")).trim();
+// Exercise the real Worker with the same ordered D1 migrations as deployment.
+const migrationDir = new URL("../drizzle/", import.meta.url);
+const migrations = [];
+for (const name of (await readdir(migrationDir)).filter(name => name.endsWith(".sql")).sort()) {
+  const source = await readFile(new URL(name, migrationDir), "utf8");
+  migrations.push(...source.split("--> statement-breakpoint").map(sql => sql.trim()).filter(Boolean));
+}
 const testEntry = `import worker from "./site.mjs"; let migrated;
 export default {async fetch(req, env, ctx) {
-  await (migrated ??= env.DB.prepare(${JSON.stringify(sql)}).run());
+  await (migrated ??= env.DB.batch(${JSON.stringify(migrations)}.map(sql => env.DB.prepare(sql))));
   return worker.fetch(req, env, ctx);
 }}`;
 const runtime = new Miniflare({
@@ -610,7 +616,11 @@ try {
   if (process.argv.includes("--live")) {
     await checkLiveDriveBoardAgent(browser, base);
     const bufferGuide = await checkLiveBufferBoardAgent(base);
-    if (browser) await checkConnectionContinuation(browser, base, bufferGuide);
+    if (browser) {
+      await checkConnectionContinuation(browser, base, bufferGuide);
+      await checkBufferStart(browser, bufferGuide, true);
+      await checkBufferStart(browser, bufferGuide, false);
+    }
     const query = "https://developers.asana.com/docs/oauth";
     let output;
     if (browser) {

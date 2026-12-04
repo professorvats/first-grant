@@ -241,8 +241,16 @@ function GuideDetails({
   const focusTarget = useRef<HTMLElement | null>(null);
   const sourceNodes = useRef(new Map<string, HTMLElement>());
   const configTab = useRef<HTMLButtonElement>(null);
-  const agent = useBoardAgent(guide);
-  const connection = useConnectionWatch(guide, agent.armed);
+  const boardAgent = useBoardAgent(guide);
+  const connection = useConnectionWatch(guide, boardAgent.armed);
+  const agent = {
+    ...boardAgent,
+    run: () => {
+      const check = boardAgent.run();
+      connection.buffer?.run();
+      return check;
+    },
+  };
   const { statuses, setStatus } = useTaskProgress(guide, undefined, connection.verified ? connection.stepId : undefined);
   const portal = useRef<{stepId: string; left: boolean} | null>(null);
   function startPortal(stepId: string) {
@@ -571,6 +579,9 @@ function GuideDetails({
               </SheetHeader>
               <div className={styles.sheetBody}>
                 <p>{step.action}</p>
+                {runtimeTask && connection.buffer && !agent.armed && !connection.verified && (
+                  <p>Running the agent also prepares a Buffer test connection. You’ll review consent in a new tab.</p>
+                )}
                 {connectionTask && (connection.watching || connection.verified) && (
                   <div aria-live="polite">
                     <h3>{connection.verified ? "Connection verified" : "Waiting for consent"}</h3>
@@ -642,7 +653,10 @@ function GuideDetails({
               </div>
               {runtimeTask && !agent.running && agent.result?.status !== "verified" && (
                 <SheetFooter className={styles.sheetFooter}>
-                  <Button onClick={() => void agent.run()}>Run agent</Button>
+                  <Button onClick={() => {
+                    void agent.run();
+                    if (connection.buffer) setStepId("");
+                  }}>Run agent</Button>
                 </SheetFooter>
               )}
               {!verifiedTask && !runtimeTask && !(connectionTask && connection.watching) && !(agent.linear && agent.running && step.id === "prepare") && <SheetFooter className={styles.sheetFooter}>

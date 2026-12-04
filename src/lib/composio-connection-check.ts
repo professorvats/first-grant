@@ -6,15 +6,15 @@ import { getDirectoryEntry } from "./directory-search";
 import type { Guide } from "./types";
 import { validGuideId } from "./workspace-location";
 
-type Input = { accountId: string; userId: string; apiKey: string };
-type Outcome = Pick<ConnectionCheckResult, "status" | "message">;
+type Input = { accountId: string; userId: string; apiKey: string; authConfigId?: string };
+type Outcome = Pick<ConnectionCheckResult, "status" | "message"> & { reason?: "terminal" | "key" };
 const endpoint = "https://backend.composio.dev/api/v3/connected_accounts/";
 const responseHeaders = {
   "Cache-Control": "private, no-store",
   "X-Content-Type-Options": "nosniff",
 };
 
-function record(value: unknown): Record<string, unknown> {
+export function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
@@ -39,7 +39,7 @@ function parseInput(value: unknown): Input | undefined {
   return { accountId, userId, apiKey };
 }
 
-async function boundedJson(
+export async function boundedJson(
   body: ReadableStream<Uint8Array> | null,
   limit: number,
   signal: AbortSignal,
@@ -93,6 +93,11 @@ function inspectAccount(value: unknown, input: Input, guide: Guide): Outcome {
       status: "input",
       message:
         "The connection does not match this guide’s toolkit and connected-account ID. Check the account you selected.",
+    };
+  if (input.authConfigId && auth.id !== input.authConfigId)
+    return {
+      status: "input",
+      message: "Composio could not confirm the auth configuration used to start this Buffer connection.",
     };
   // user_id is optional and deprecated on this endpoint. A shared ACL can describe
   // access, but it cannot establish which app user owns the connection.
@@ -155,6 +160,7 @@ function inspectAccount(value: unknown, input: Input, guide: Guide): Outcome {
     case "FAILED":
       return {
         status: "input",
+        reason: "terminal",
         message:
           "The grant expired, was revoked, or failed. Reconnect the test user from your app and check the resulting account.",
       };
@@ -169,7 +175,7 @@ function inspectAccount(value: unknown, input: Input, guide: Guide): Outcome {
   }
 }
 
-async function verify(
+export async function verifyConnectionAccount(
   guide: Guide,
   input: Input,
   signal: AbortSignal,
@@ -194,6 +200,7 @@ async function verify(
     if ([401, 403].includes(response.status))
       return {
         status: "input",
+        reason: "key",
         message:
           "Composio could not authorize this read. Use a key with connected-account read access in the project that owns the connection.",
       };
@@ -229,6 +236,17 @@ async function verify(
   );
 }
 
+export function sameOrigin(request: Request, publicOrigin?: string): boolean {
+  const origin = request.headers.get("origin");
+  const url = new URL(request.url);
+  // Next can reconstruct a loopback URL while Host still names the browser's origin.
+  const host = request.headers.get("host");
+  return !!origin && request.headers.get("sec-fetch-site") !== "cross-site" && (
+    origin === url.origin || origin === publicOrigin ||
+    (!!host && origin === url.protocol + "//" + host)
+  );
+}
+
 export async function connectionCheckResponse(
   request: Request,
   id: string,
@@ -246,19 +264,8 @@ export async function connectionCheckResponse(
       } satisfies ConnectionCheckResult,
       { status: httpStatus, headers: responseHeaders },
     );
-  const origin = request.headers.get("origin");
   const url = new URL(request.url);
-  // Next may construct request.url with localhost even when the browser used
-  // the loopback IP. The actual Host header preserves the requested authority.
-  const host = request.headers.get("host");
-  const requestedOrigin = host ? url.protocol + "//" + host : url.origin;
-  if (
-    !origin ||
-    (origin !== url.origin &&
-      origin !== requestedOrigin &&
-      origin !== publicOrigin) ||
-    request.headers.get("sec-fetch-site") === "cross-site"
-  )
+  if (!sameOrigin(request, publicOrigin))
     return reply(
       {
         status: "input",
@@ -326,13 +333,13 @@ export async function connectionCheckResponse(
         },
         400,
       );
-    const result = await verify(
+    const result = await verifyConnectionAccount(
       guide,
       input,
       AbortSignal.any([request.signal, AbortSignal.timeout(7500)]),
       fetcher,
     );
-    return reply(result);
+    return reply({ status: result.status, message: result.message });
   } catch {
     return reply(failure, 503);
   }

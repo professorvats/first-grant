@@ -7,3 +7,11 @@ export const guides = sqliteTable("first_grant_guides", {
   checkedAt: text("checked_at").notNull(),
   body: text("body").notNull(),
 });
+
+export const bufferAttempts = sqliteTable("first_grant_buffer_attempts", {
+  attemptKey: text("attempt_key").primaryKey(),
+  claimToken: text("claim_token").notNull(),
+  claimedAt: text("claimed_at").notNull(),
+  hostedSlot: text("hosted_slot").unique(),
+  outcome: text("outcome"),
+});

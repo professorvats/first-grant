@@ -6,6 +6,11 @@ export interface ConnectionInputs {
   apiKey: string;
 }
 
+export interface TicketInputs {
+  ticket: string;
+  apiKey: string;
+}
+
 export interface ConnectionWatchSnapshot {
   phase:
     | "idle"
@@ -18,6 +23,7 @@ export interface ConnectionWatchSnapshot {
   message: string;
   checkedAt: string | null;
   watching: boolean;
+  reason?: "key" | "terminal" | "expired";
 }
 
 export const idleConnectionWatch: ConnectionWatchSnapshot = {
@@ -34,6 +40,10 @@ export interface WatchEnvironment {
   clear(timer: number): void;
   readReceipt(): string | null;
   writeReceipt(at: string | null): void;
+  checkTicket?(
+    input: TicketInputs,
+    signal: AbortSignal,
+  ): Promise<ConnectionCheckResult>;
   check(
     input: ConnectionInputs,
     signal: AbortSignal,
@@ -73,7 +83,7 @@ export class ConnectionWatchController {
   private state = idleConnectionWatch;
   private listeners = new Set<() => void>();
   private allowed = false;
-  private inputs?: ConnectionInputs;
+  private inputs?: ConnectionInputs | TicketInputs;
   private request?: AbortController;
   private deadline?: number;
   private nextPoll?: number;
@@ -116,12 +126,32 @@ export class ConnectionWatchController {
     }
   }
 
-  start = (values: ConnectionInputs) => {
+  start = (values: ConnectionInputs) =>
+    this.begin(values, this.io.now() + life);
+  startTicket = (values: TicketInputs, expires: number) =>
+    this.begin(values, expires);
+
+  private begin(values: ConnectionInputs | TicketInputs, expires: number) {
     if (!this.allowed || this.inputs || this.state.phase === "verified") return;
     this.inputs = { ...values };
     this.delay = 3000;
-    this.expires = this.io.now() + life;
-    this.deadline = this.io.later(this.expire, life);
+    this.expires = expires;
+    const scheduleDeadline = () => {
+      const remaining = this.expires - this.io.now();
+      if (remaining <= 0) {
+        this.expire();
+        return;
+      }
+      this.deadline = this.io.later(
+        scheduleDeadline,
+        Math.min(remaining, 2_147_483_647),
+      );
+    };
+    if (!Number.isFinite(expires) || expires <= this.io.now()) {
+      this.expire();
+      return;
+    }
+    scheduleDeadline();
     this.update({
       phase: "checking",
       message: "Checking the connected account…",
@@ -129,12 +159,15 @@ export class ConnectionWatchController {
       watching: true,
     });
     void this.poll();
-  };
+  }
 
   private release() {
     // Clear the same object a pending request received, then invalidate its identity.
-    if (this.inputs)
-      this.inputs.apiKey = this.inputs.userId = this.inputs.accountId = "";
+    if (this.inputs) {
+      this.inputs.apiKey = "";
+      if ("ticket" in this.inputs) this.inputs.ticket = "";
+      else this.inputs.userId = this.inputs.accountId = "";
+    }
     this.inputs = undefined;
     const controller = this.request;
     this.request = undefined;
@@ -164,11 +197,14 @@ export class ConnectionWatchController {
 
   private expire = () => {
     if (!this.inputs) return;
+    const ticket = "ticket" in this.inputs;
     this.release();
     this.update({
-      phase: "paused",
-      message:
-        "The five-minute check ended. Enter your details to check again.",
+      phase: ticket ? "input" : "paused",
+      ...(ticket ? { reason: "expired" as const } : {}),
+      message: ticket
+        ? "The Buffer sign-in link expired."
+        : "The five-minute check ended. Enter your details to check again.",
       checkedAt: null,
       watching: false,
     });
@@ -184,12 +220,17 @@ export class ConnectionWatchController {
       this.expire();
       return;
     }
-    if (this.io.visible() && !this.request) void this.poll();
+    if (!this.request) void this.poll();
   };
 
   private async poll() {
     const values = this.inputs;
-    if (!values || this.request || !this.io.visible()) return;
+    if (
+      !values ||
+      this.request ||
+      (!("ticket" in values) && !this.io.visible())
+    )
+      return;
     if (this.io.now() >= this.expires) {
       this.expire();
       return;
@@ -199,7 +240,10 @@ export class ConnectionWatchController {
     this.requestTimer = this.io.later(() => controller.abort(), requestLimit);
     let result: ConnectionCheckResult | undefined;
     try {
-      const response = await this.io.check(values, controller.signal);
+      const response =
+        "ticket" in values
+          ? await this.io.checkTicket?.(values, controller.signal)
+          : await this.io.check(values, controller.signal);
       if (
         !controller.signal.aborted &&
         isConnectionCheckResult(response, this.versionId)
@@ -221,6 +265,10 @@ export class ConnectionWatchController {
       if (result.status === "verified") this.io.writeReceipt(result.checkedAt);
       this.update({
         phase: result.status,
+        ...("reason" in result &&
+          (result.reason === "key" ||
+            result.reason === "terminal" ||
+            result.reason === "expired") && { reason: result.reason }),
         checkedAt: result.checkedAt,
         message: result.message,
         watching: false,
@@ -235,7 +283,7 @@ export class ConnectionWatchController {
       checkedAt: result?.checkedAt ?? null,
       watching: true,
     });
-    if (this.io.visible()) {
+    if ("ticket" in values || this.io.visible()) {
       this.nextPoll = this.io.later(this.wake, this.delay);
       this.delay = Math.min(this.delay * 2, 30_000);
     }

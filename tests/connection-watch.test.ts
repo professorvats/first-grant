@@ -178,3 +178,33 @@ test("the five-minute cutoff aborts a hidden or stalled check and leaves it retr
   assert.equal(calls.length, 2);
   watch.reset();
 });
+
+test("ticket polling continues in a backgrounded tab past five minutes, then stops at the ticket expiry", async () => {
+  const { io, browser, tick } = sandbox();
+  browser.visible = false;
+  let checked = 0;
+  io.checkTicket = async () => {
+    checked++;
+    return {
+      versionId: version,
+      status: "pending",
+      message: "Awaiting consent.",
+      checkedAt: at,
+    };
+  };
+  const watch = new ConnectionWatchController(version, io);
+  watch.setArmed(true);
+  watch.startTicket({ ticket: "h.fixture", apiKey: "" }, 15 * 60_000);
+  await flush();
+  assert.equal(checked, 1);
+  tick(6 * 60_000);
+  await flush();
+  assert.equal(checked, 2);
+  assert.equal(watch.snapshot().watching, true);
+  tick(9 * 60_000);
+  await flush();
+  assert.equal(checked, 2);
+  assert.equal(watch.snapshot().reason, "expired");
+  assert.equal(watch.snapshot().watching, false);
+  assert.equal(browser.saved, null);
+});

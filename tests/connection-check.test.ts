@@ -5,7 +5,7 @@ import {
   connectionStepFor,
   type ConnectionCheckResult,
 } from "../src/lib/connection-check";
-import { connectionCheckResponse } from "../src/lib/composio-connection-check";
+import { connectionCheckResponse, verifyConnectionAccount } from "../src/lib/composio-connection-check";
 import type { Guide } from "../src/lib/types";
 
 const origin = "https://firstgrant.dev";
@@ -170,6 +170,16 @@ test("disagreement, hidden owner, shared ACL and API-key/service auth never comp
       ),
     );
     assert.equal(data.status, expected);
+  }
+});
+
+test("a connection started by the agent must match the auth config on its original link", async () => {
+  const input = { ...cred, authConfigId: "ac_buffer_test" };
+  for (const [id, expected] of [[input.authConfigId, "verified"], ["ac_unrelated", "input"], [undefined, "input"]]) {
+    const result = await verifyConnectionAccount(guide, input, new AbortController().signal, from({
+      ...account, auth_config: { ...account.auth_config, id },
+    }));
+    assert.equal(result.status, expected);
   }
 });
 

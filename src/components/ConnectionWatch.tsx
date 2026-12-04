@@ -9,6 +9,11 @@ import {
   type FormEvent,
 } from "react";
 import { Cable, Check, ChevronDown, LoaderCircle } from "lucide-react";
+import {
+  BufferAttempt,
+  checkBufferTicket,
+  idleBuffer,
+} from "@/lib/buffer-attempt";
 import { connectionStepFor } from "@/lib/connection-check";
 import {
   ConnectionWatchController,
@@ -52,6 +57,8 @@ function browserChecks(versionId: string): WatchEnvironment {
         /* This visit still holds the checked timestamp in memory. */
       }
     },
+    checkTicket: (values, signal) =>
+      checkBufferTicket(versionId, values.ticket, values.apiKey, signal),
     async check(values, signal) {
       const response = await fetch(
         "/api/guides/" + encodeURIComponent(versionId) + "/connection-check",
@@ -79,6 +86,8 @@ function browserChecks(versionId: string): WatchEnvironment {
 }
 
 const forServer = () => idleConnectionWatch;
+const bufferServer = () => idleBuffer;
+const noSubscribe = () => () => {};
 
 export function useConnectionWatch(guide: Guide, armed: boolean) {
   const supported = !!connectionStepFor(guide);
@@ -96,27 +105,84 @@ export function useConnectionWatch(guide: Guide, armed: boolean) {
     forServer,
   );
 
+  const buffer = useMemo(
+    () =>
+      supported && guide.toolkitSlug === "buffer"
+        ? new BufferAttempt(guide.versionId, controller)
+        : null,
+    [supported, guide.toolkitSlug, guide.versionId, controller],
+  );
+  const bufferUi = useSyncExternalStore(
+    buffer?.subscribe ?? noSubscribe,
+    buffer?.snapshot ?? bufferServer,
+    bufferServer,
+  );
   useEffect(() => {
     if (!supported) return;
     controller.setArmed(armed);
+    buffer?.setArmed(armed);
+  }, [armed, controller, supported, buffer]);
+  useEffect(() => {
+    if (!supported) return;
+    const stop = () => {
+      controller.pause();
+      buffer?.suspend();
+    };
     window.addEventListener("focus", controller.wake);
     document.addEventListener("visibilitychange", controller.wake);
-    window.addEventListener("pagehide", controller.pause);
+    window.addEventListener("pagehide", stop);
     return () => {
       window.removeEventListener("focus", controller.wake);
       document.removeEventListener("visibilitychange", controller.wake);
-      window.removeEventListener("pagehide", controller.pause);
+      window.removeEventListener("pagehide", stop);
       controller.setArmed(false);
+      buffer?.suspend();
     };
-  }, [armed, controller, supported]);
-
+  }, [controller, supported, buffer]);
+  useEffect(() => {
+    if (!armed || !buffer) return;
+    const restore = () => {
+      controller.setArmed(true);
+      buffer.setArmed(true);
+    };
+    window.addEventListener("pageshow", restore);
+    return () => window.removeEventListener("pageshow", restore);
+  }, [armed, buffer, controller]);
+  useEffect(() => {
+    if (
+      !armed ||
+      !buffer ||
+      bufferUi.stage !== "consent" ||
+      !state.watching ||
+      typeof BroadcastChannel === "undefined"
+    )
+      return;
+    let channel: BroadcastChannel;
+    try {
+      channel = new BroadcastChannel("first-grant:buffer-return");
+    } catch {
+      return;
+    }
+    channel.onmessage = (event) => {
+      if (event.data === "recheck") controller.wake();
+    };
+    return () => channel.close();
+  }, [armed, buffer, bufferUi.stage, state.watching, controller]);
+  useEffect(() => {
+    buffer?.observe(state);
+  }, [buffer, state]);
   return {
     ...state,
     armed,
     supported,
     stepId: supported ? ("authorize" as const) : undefined,
     verified: state.phase === "verified",
-    start: controller.start,
+    buffer,
+    bufferUi,
+    start: (values: Parameters<typeof controller.start>[0]) => {
+      buffer?.useManual();
+      controller.start(values);
+    },
     pause: controller.pause,
     reset: controller.reset,
   };
@@ -197,8 +263,9 @@ export function ConnectionWatch({ watch }: { watch: ConnectionWatchState }) {
         ) : watch.watching ? (
           <>
             <p className={styles.hint}>
-              Checking automatically for up to five minutes. Returning to this
-              tab checks again.
+              {watch.bufferUi.stage === "consent"
+                ? "Checking automatically while you sign in, until the sign-in link expires."
+                : "Checking automatically for up to five minutes. Returning to this tab checks again."}
             </p>
             <Button
               type="button"

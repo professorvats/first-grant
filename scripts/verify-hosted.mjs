@@ -39,6 +39,119 @@ async function moveTask(page, step, target) {
   await expect(cardIn(page, target, step)).toBeVisible();
 }
 
+async function moveTaskWithKeyboard(page, step, target) {
+  const select = page.getByRole("combobox", {name: "Move " + step.title, exact: true});
+  await select.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("listbox")).toBeVisible();
+  const statuses = Object.keys(statusLabel);
+  const option = status => page.getByRole("option", {name: statusLabel[status], exact: true});
+  await page.keyboard.press("Home");
+  await expect(option("todo")).toBeFocused();
+  for (const status of statuses.slice(1, statuses.indexOf(target) + 1)) {
+    await page.keyboard.press("ArrowDown");
+    await expect(option(status)).toBeFocused();
+  }
+  await page.keyboard.press("Enter");
+  await expect(cardIn(page, target, step)).toBeVisible();
+}
+
+async function verifyOrder(page, status, expectedIds) {
+  const cards = boardColumn(page, status).locator("[data-task-id]");
+  await expect.poll(() => cards.evaluateAll(nodes => nodes.map(node => node.dataset.taskId)))
+    .toEqual(expectedIds);
+}
+
+async function pointIn(locator, yFraction = 0.5) {
+  const box = await locator.boundingBox();
+  assert.ok(box?.width && box.height, "The drag target must have visible dimensions");
+  const point = {x: box.x + box.width / 2, y: box.y + box.height * yFraction};
+  const inViewport = await locator.page().evaluate(({x, y}) =>
+    x >= 0 && y >= 0 && x < innerWidth && y < innerHeight, point);
+  assert.ok(inViewport, "The pointer must reach the target inside the viewport");
+  return point;
+}
+
+async function gripCenter(page, step) {
+  const grip = page.getByRole("button", {name: "Drag " + step.title, exact: true});
+  await expect(grip).toBeVisible();
+  await grip.evaluate(node => node.scrollIntoView({block: "center", inline: "nearest"}));
+  return pointIn(grip);
+}
+
+async function dragWithMouse(page, step, target, {yFraction, cancel = false, outside = false} = {}) {
+  const from = await gripCenter(page, step);
+  const overlay = page.locator("[data-task-drag-overlay]");
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  try {
+    // Cross the pointer sensor's activation distance before picking a drop location.
+    await page.mouse.move(from.x + 14, from.y, {steps: 3});
+    await expect(overlay).toBeVisible();
+    const to = await pointIn(target, yFraction);
+    await page.mouse.move(to.x, to.y, {steps: 12});
+    const insertion = page.locator("[data-task-insertion]").first();
+    if (outside) await expect(insertion).toBeHidden();
+    else await expect(insertion).toBeVisible();
+    if (cancel) await page.keyboard.press("Escape");
+  } finally {
+    await page.mouse.up();
+  }
+  await expect(overlay).toBeHidden();
+}
+
+async function dragWithKeyboard(page, step, arrow, destination) {
+  const grip = page.getByRole("button", {name: "Drag " + step.title, exact: true});
+  await grip.focus();
+  await page.keyboard.press("Space", {delay: 60});
+  const overlay = page.locator("[data-task-drag-overlay]");
+  await expect(overlay).toBeVisible();
+  await page.keyboard.press(arrow);
+  await expect(destination.locator("[data-task-insertion]")).toBeVisible();
+  await page.keyboard.press("Space", {delay: 60});
+  await expect(overlay).toBeHidden();
+}
+
+async function assertTouchTarget(locator, point) {
+  const hit = await locator.evaluate((node, {x, y}) => node.contains(document.elementFromPoint(x, y)), point);
+  assert.ok(hit, "The touch coordinates must hit the visible " + (await locator.getAttribute("aria-label") || await locator.innerText()));
+}
+
+async function dragWithTouch(page, step, targetStatus, holdBeforeRelease = false) {
+  const from = await gripCenter(page, step);
+  const tab = page.locator('[data-status-tab="' + targetStatus + '"]');
+  const overlay = page.locator("[data-task-drag-overlay]");
+  await assertTouchTarget(page.getByRole("button", {name: "Drag " + step.title, exact: true}), from);
+  const to = await pointIn(tab);
+  await assertTouchTarget(tab, to);
+  // CDP drives Chromium's touch sensor, including normal pointer capture and scrolling.
+  const session = await page.context().newCDPSession(page);
+  const send = (type, touchPoints) => session.send("Input.dispatchTouchEvent", {type, touchPoints});
+  try {
+    await send("touchStart", [from]);
+    await send("touchMove", [{x: from.x + 14, y: from.y}]);
+    await expect(overlay).toBeVisible();
+    for (let n = 1; n <= 12; n++) {
+      await send("touchMove", [{
+        x: from.x + 14 + (to.x - from.x - 14) * n / 12,
+        y: from.y + (to.y - from.y) * n / 12,
+      }]);
+    }
+    await expect(tab).toHaveAttribute("data-hovered", "true");
+    if (holdBeforeRelease) {
+      // A finger held on the rail must keep its destination while edge autoscroll runs.
+      await page.waitForTimeout(450);
+      await assertTouchTarget(tab, to);
+      await expect(tab).toHaveAttribute("data-hovered", "true");
+    }
+    await send("touchEnd", []);
+    await expect(overlay).toBeHidden();
+    await expect(cardIn(page, targetStatus, step)).toBeVisible();
+  } finally {
+    await session.detach();
+  }
+}
+
 async function checkProgress(page, completed, total) {
   const bar = page.getByRole("progressbar", {name: "Task completion", exact: true});
   await expect(bar).toHaveAttribute("aria-valuenow", String(Math.round(100 * completed / total)));
@@ -93,14 +206,34 @@ async function checkBoardWorkflow(page, browser, base, guide) {
   await page.goto(base + "/?guide=" + guide.versionId);
   await checkFreshBoard(page, guide.steps);
   await checkTaskDetails(page, "todo", first);
-  await moveTask(page, first, "in-progress");
+  const ids = guide.steps.map(step => step.id);
+  const customOrder = [second.id, first.id, ...ids.slice(2)];
+  const key = "first-grant:checklist:" + guide.versionId;
+  const snapshot = () => page.evaluate(key => localStorage.getItem(key), key);
+  const firstCard = boardColumn(page, "todo").locator("[data-task-id]").first();
+  await dragWithMouse(page, second, firstCard, {yFraction: 0.2});
+  await verifyOrder(page, "todo", customOrder);
+  await page.reload();
+  await verifyOrder(page, "todo", customOrder);
+  const beforeCancel = await snapshot();
+  assert.ok(beforeCancel);
+  const emptyLane = status => boardColumn(page, status).getByRole("heading");
+  await dragWithMouse(page, first, emptyLane("in-progress"), {cancel: true});
+  await verifyOrder(page, "todo", customOrder);
+  await verifyOrder(page, "in-progress", []);
+  assert.equal(await snapshot(), beforeCancel, "Escape must preserve the saved order and statuses");
+  await dragWithMouse(page, first, page.getByRole("link", {name: "Guide library", exact: true}), {outside: true});
+  await verifyOrder(page, "todo", customOrder);
+  assert.equal(await snapshot(), beforeCancel, "Dropping outside the board must preserve saved progress");
+  const thirdCard = boardColumn(page, "todo").locator("[data-task-id]").nth(2);
+  await dragWithKeyboard(page, second, "ArrowDown", thirdCard);
+  await verifyOrder(page, "todo", ids);
+  await dragWithKeyboard(page, first, "ArrowRight", boardColumn(page, "in-progress"));
+  await expect(cardIn(page, "in-progress", first)).toBeVisible();
   await checkProgress(page, 0, guide.steps.length);
-  const dragSource = boardColumn(page, "in-progress").locator('[draggable="true"]')
-    .filter({has: page.getByRole("button", {name: "Open " + first.title, exact: true})});
-  // Use the card surface, outside its title button and status selector.
-  await dragSource.dragTo(boardColumn(page, "done"), {sourcePosition: {x: 5, y: 7}});
+  await dragWithMouse(page, first, emptyLane("done"));
   await expect(cardIn(page, "done", first)).toBeVisible();
-  await moveTask(page, second, "in-progress");
+  await moveTaskWithKeyboard(page, second, "in-progress");
   await checkProgress(page, 1, guide.steps.length);
 
   await page.reload();
@@ -116,8 +249,18 @@ async function checkBoardWorkflow(page, browser, base, guide) {
     await checkFreshBoard(recipient, guide.steps);
   } finally { await recipient.close(); }
 
+  // Users of the previous board already have two kinds of progress and no saved order.
+  await page.evaluate(({key, firstId, secondId}) => {
+    localStorage.setItem(key, JSON.stringify({version: 2, inProgress: [firstId], done: [secondId]}));
+  }, {key, firstId: first.id, secondId: second.id});
+  await page.reload();
+  await verifyOrder(page, "in-progress", [first.id]);
+  await verifyOrder(page, "done", [second.id]);
+  await checkProgress(page, 1, guide.steps.length);
+  await moveTask(page, first, "todo");
+  await expect.poll(async () => JSON.parse(await snapshot()).version).toBe(3);
+
   // Recreate the persisted shape from the pre-board UI, including a deleted step ID.
-  const key = "first-grant:checklist:" + guide.versionId;
   await page.evaluate(({key, id}) => {
     localStorage.setItem(key, JSON.stringify([id, id, "removed-step"]));
   }, {key, id: second.id});
@@ -126,7 +269,7 @@ async function checkBoardWorkflow(page, browser, base, guide) {
   await expect(cardIn(page, "todo", first)).toBeVisible();
   await checkProgress(page, 1, guide.steps.length);
   await expect.poll(() => page.evaluate(key => JSON.parse(localStorage.getItem(key)), key))
-    .toEqual({version: 2, inProgress: [], done: [second.id]});
+    .toEqual({version: 3, order: ids, inProgress: [], done: [second.id]});
 
   await moveFromTaskDetails(page, first, "todo", "Start task", "in-progress");
   await moveFromTaskDetails(page, first, "in-progress", "Mark done", "done");
@@ -207,6 +350,9 @@ try {
     const {guide: mobileGuide} = await (await fetch(base + "/api/guides/drive-whole-v1")).json();
     await checkFreshBoard(mobile, mobileGuide.steps);
     assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "Mobile task board overflows viewport");
+    await dragWithTouch(mobile, mobileGuide.steps[0], "in-progress");
+    await moveTask(mobile, mobileGuide.steps[0], "done");
+    await checkProgress(mobile, 1, mobileGuide.steps.length);
     await moveTask(mobile, mobileGuide.steps[0], "in-progress");
     await checkTaskDetails(mobile, "in-progress", mobileGuide.steps[0]);
     await mobile.getByRole("button", { name: "Open navigation" }).click();
@@ -216,7 +362,24 @@ try {
     await mobile.getByRole("heading", {name:"The OAuth process"}).waitFor();
     assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await mobile.close();
-    console.log("Browser passed task movement, progress persistence, legacy migration, shared progress isolation, dark SPA navigation, mobile access and Linear handoff.");
+
+    const scrolledPhone = await browser.newPage({viewport: {width: 375, height: 710}, isMobile: true, hasTouch: true});
+    try {
+      await scrolledPhone.goto(base + "/?guide=" + mobileGuide.versionId);
+      const last = mobileGuide.steps.at(-1);
+      await expect(cardIn(scrolledPhone, "todo", last)).toBeAttached();
+      await scrolledPhone.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await expect.poll(() => scrolledPhone.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+      // The status target is pinned above cards that occupy the same screen coordinates.
+      const stickyTab = scrolledPhone.locator('[data-status-tab="in-progress"]');
+      assert.ok((await pointIn(stickyTab)).y < 70, "The drop target should be pinned near the viewport top");
+      await dragWithTouch(scrolledPhone, last, "in-progress", true);
+      await verifyOrder(scrolledPhone, "in-progress", [last.id]);
+      await verifyOrder(scrolledPhone, "todo", mobileGuide.steps.slice(0, -1).map(step => step.id));
+    } finally {
+      await scrolledPhone.close();
+    }
+    console.log("Browser passed mouse and touch dragging on fresh and scrolled boards, persistent ordering, cancellation, menu and sheet actions, legacy migration, shared progress isolation, SPA navigation and Linear handoff.");
   }
   if (process.argv.includes("--live")) {
     const query = "https://developers.asana.com/docs/oauth";

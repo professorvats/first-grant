@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   initialTaskGroup,
+  moveTask,
   readProgressSnapshot,
   readTaskStatuses,
   saveProgressSnapshot,
@@ -20,7 +21,7 @@ test("legacy progress migrates once into stable guide order, excluding stale ste
   assert.deepEqual([...statuses.values()], ["todo", "done", "todo", "done"]);
   assert.equal(
     serializeTaskStatuses(statuses),
-    '{"version":2,"inProgress":[],"done":["register","launch"]}',
+    '{"version":3,"order":["prepare","register","connect","launch"],"inProgress":[],"done":["register","launch"]}',
   );
   statuses.set("register", "in-progress");
   statuses.set("launch", "todo");
@@ -58,6 +59,118 @@ test("malformed storage and unknown versions leave every known step available", 
     ],
     ["todo", "todo", "done", "todo"],
   );
+});
+
+test("v2 snapshots retain the original guide order in each column", () => {
+  const previous =
+    '{"version":2,"done":["launch","register"],"inProgress":["connect"]}';
+  const states = readTaskStatuses(previous, steps);
+  assert.deepEqual(
+    [...states],
+    [
+      ["prepare", "todo"],
+      ["register", "done"],
+      ["connect", "in-progress"],
+      ["launch", "done"],
+    ],
+  );
+  const persisted = serializeTaskStatuses(states);
+  assert.equal(
+    serializeTaskStatuses(readTaskStatuses(persisted, steps)),
+    persisted,
+  );
+});
+
+test("saved order ignores duplicate and obsolete IDs and appends missing or new steps", () => {
+  const states = readTaskStatuses(
+    JSON.stringify({
+      version: 3,
+      order: ["launch", 4, "register", "launch", "obsolete"],
+      inProgress: ["prepare", "register"],
+      done: ["register", "obsolete"],
+    }),
+    [...steps, "share"],
+  );
+  assert.deepEqual(
+    [...states],
+    [
+      ["launch", "todo"],
+      ["register", "done"],
+      ["prepare", "in-progress"],
+      ["connect", "todo"],
+      ["share", "todo"],
+    ],
+  );
+  for (const order of [undefined, null, "invalid", {}]) {
+    const restored = readTaskStatuses(
+      JSON.stringify({ version: 3, order, done: ["launch"] }),
+      steps,
+    );
+    assert.deepEqual([...restored.keys()], steps);
+    assert.equal(restored.get("launch"), "done");
+  }
+});
+
+test("moving tasks within and between columns preserves the other tasks and round-trips", () => {
+  const original = readTaskStatuses(
+    '{"version":2,"inProgress":["register","launch"]}',
+    steps,
+  );
+  const first = moveTask(original, "connect", "todo", "prepare");
+  assert.deepEqual([...original.keys()], steps);
+  assert.deepEqual(
+    [...first.keys()],
+    ["connect", "prepare", "register", "launch"],
+  );
+  const next = moveTask(first, "prepare", "in-progress", "launch");
+  assert.deepEqual(
+    [...next],
+    [
+      ["connect", "todo"],
+      ["register", "in-progress"],
+      ["prepare", "in-progress"],
+      ["launch", "in-progress"],
+    ],
+  );
+  const finished = moveTask(next, "register", "done");
+  assert.deepEqual(
+    [...finished],
+    [
+      ["connect", "todo"],
+      ["prepare", "in-progress"],
+      ["launch", "in-progress"],
+      ["register", "done"],
+    ],
+  );
+  assert.deepEqual(
+    [...readTaskStatuses(serializeTaskStatuses(finished), steps)],
+    [...finished],
+  );
+});
+
+test("a missing anchor or one in another column appends, and repeated drops are no-ops", () => {
+  const states = readTaskStatuses(
+    '{"version":2,"inProgress":["register","launch"]}',
+    steps,
+  );
+  for (const before of [undefined, null, "obsolete", "prepare"]) {
+    const moved = moveTask(states, "connect", "in-progress", before);
+    assert.deepEqual(
+      [...moved.keys()],
+      ["prepare", "register", "launch", "connect"],
+    );
+    assert.equal(moved.get("connect"), "in-progress");
+    assert.equal(moveTask(moved, "connect", "in-progress", before), moved);
+  }
+  const appended = moveTask(states, "register", "in-progress");
+  assert.deepEqual(
+    [...appended.keys()],
+    ["prepare", "connect", "launch", "register"],
+  );
+  assert.equal(moveTask(states, "register", "in-progress", "launch"), states);
+  assert.equal(moveTask(states, "prepare", "todo", "connect"), states);
+  assert.equal(moveTask(states, "prepare", "todo", "prepare"), states);
+  assert.equal(moveTask(states, "removed", "done"), states);
 });
 
 test("mobile opens the active work, pending work or completed work for a returning developer", () => {

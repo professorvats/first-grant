@@ -9,29 +9,34 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { createPortal } from "react-dom";
 import {
-  Bot,
-  Building2,
-  CheckCheck,
-  ChevronRight,
-  Circle,
-  CircleCheck,
-  CircleDot,
-  MoveRight,
-  ShieldCheck,
-  UserRound,
-} from "lucide-react";
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type Announcements,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import { CheckCheck, MoveRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import { LiftedTask, StatusTab, TaskLane } from "./TaskLanes";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-} from "@/components/ui/select";
+  boardCollisions,
+  nearMobileRail,
+  pointerDestination,
+  type Point,
+  getInsertion,
+  keyboardNavigation,
+  type Insertion,
+} from "./task-board-drag";
 import {
   hasSessionOnlyProgress,
   initialTaskGroup,
+  moveTask,
   readProgressSnapshot,
   readTaskStatuses,
   saveProgressSnapshot,
@@ -45,22 +50,6 @@ import {
 import type { Guide, Step } from "@/lib/types";
 import styles from "./TaskBoard.module.css";
 
-const statusIcons = {
-  todo: Circle,
-  "in-progress": CircleDot,
-  done: CircleCheck,
-};
-const ownerIcons = {
-  Developer: UserRound,
-  Agent: Bot,
-  Provider: Building2,
-  "Workspace admin": ShieldCheck,
-};
-const emptyGroups = {
-  todo: "No tasks left to start.",
-  "in-progress": "No tasks in progress.",
-  done: "No completed tasks yet.",
-};
 const serverSnapshot = () => null;
 
 type BoardProps = { guide: Guide; onShowStep: (id: string) => void };
@@ -85,12 +74,15 @@ function useTaskProgress(guide: Guide, onMove?: (status: TaskStatus) => void) {
     }
   }, [key, raw, statuses]);
 
-  function setStatus(stepId: string, destination: TaskStatus) {
+  function setStatus(
+    stepId: string,
+    destination: TaskStatus,
+    beforeId?: string | null,
+  ) {
     const current = readTaskStatuses(readProgressSnapshot(key), ids);
-    if (!current.has(stepId) || current.get(stepId) === destination)
-      return false;
-    current.set(stepId, destination);
-    saveProgressSnapshot(key, serializeTaskStatuses(current), destination);
+    const next = moveTask(current, stepId, destination, beforeId);
+    if (next === current) return false;
+    saveProgressSnapshot(key, serializeTaskStatuses(next), destination);
     return true;
   }
   return {
@@ -139,50 +131,149 @@ function Board({ guide, onShowStep }: BoardProps) {
     guide,
     setActiveGroup,
   );
-  const count = guide.steps.length;
-  const [dragging, setDragging] = useState<string>();
-  const [over, setOver] = useState<TaskStatus>();
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [insertion, setInsertion] = useState<Insertion | null>(null);
   const [announcement, setAnnouncement] = useState("");
-  const activeGroup = selectedGroup ?? initialTaskGroup(statuses);
-  const controls = useRef(new Map<string, HTMLButtonElement>());
+  const keyboard = useRef<Insertion | null>(null);
+  const board = useRef<HTMLElement>(null);
+  const pointer = useRef<(Point & { pointerId: number }) | null>(null);
+  useEffect(() => {
+    function track(event: PointerEvent) {
+      if (pointer.current?.pointerId === event.pointerId) {
+        pointer.current = {
+          pointerId: event.pointerId,
+          x: event.clientX,
+          y: event.clientY,
+        };
+      }
+    }
+    // The release may arrive before React has rendered the final drag-over event.
+    window.addEventListener("pointermove", track, true);
+    window.addEventListener("pointerup", track, true);
+    return () => {
+      window.removeEventListener("pointermove", track, true);
+      window.removeEventListener("pointerup", track, true);
+    };
+  }, []);
   const heading = useId();
-  const doneCount = guide.steps.filter(
-    (step) => statuses.get(step.id) === "done",
-  ).length;
-  const percent = count ? Math.round((100 * doneCount) / count) : 0;
-
-  function move(step: Step, destination: TaskStatus, keepFocus = false) {
-    if (!setStatus(step.id, destination)) return;
-    setAnnouncement(
-      step.title + " moved to " + statusLabels[destination] + ".",
-    );
-    if (keepFocus)
-      requestAnimationFrame(() =>
-        controls.current.get(step.id)?.focus({ preventScroll: true }),
+  const dndId = useId();
+  const activeGroup = selectedGroup ?? initialTaskGroup(statuses);
+  const steps = useMemo(
+    () => new Map(guide.steps.map((step) => [step.id, step])),
+    [guide.steps],
+  );
+  const lanes = useMemo(() => {
+    const groups: Record<TaskStatus, Step[]> = {
+      todo: [],
+      "in-progress": [],
+      done: [],
+    };
+    for (const [id, status] of statuses) {
+      const step = steps.get(id);
+      if (step) groups[status].push(step);
+    }
+    return groups;
+  }, [statuses, steps]);
+  const count = guide.steps.length;
+  const done = lanes.done.length;
+  const percent = count ? Math.round((100 * done) / count) : 0;
+  const lifted = dragging ? steps.get(dragging) : undefined;
+  const detect = useMemo(() => boardCollisions(board, pointer, keyboard), []);
+  const canAutoScroll = useCallback(
+    () => !nearMobileRail(board.current, pointer.current),
+    [],
+  );
+  const nextCoordinate = useMemo(
+    () => keyboardNavigation(statuses, keyboard, setInsertion),
+    [statuses],
+  );
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: nextCoordinate,
+      scrollBehavior: "auto",
+    }),
+  );
+  const announcements: Announcements = {
+    onDragStart({ active }) {
+      return "Picked up " + steps.get(active.data.current?.stepId)?.title + ".";
+    },
+    onDragOver({ over }) {
+      const target = keyboard.current ?? getInsertion(over);
+      if (!target) return "Outside the task board.";
+      const next = target.before && steps.get(target.before);
+      return (
+        statusLabels[target.status] +
+        (next ? ", before " + next.title : ", at the end") +
+        "."
       );
+    },
+    onDragEnd({ over }) {
+      return over ? "Task dropped." : "Order unchanged.";
+    },
+    onDragCancel() {
+      return "Move cancelled.";
+    },
+  };
+
+  function focusControl(id: string, selector: string) {
+    requestAnimationFrame(() => {
+      const node = Array.from(
+        board.current?.querySelectorAll<HTMLElement>("[data-task-id]") ?? [],
+      ).find((el) => el.dataset.taskId === id);
+      node
+        ?.querySelector<HTMLElement>(selector)
+        ?.focus({ preventScroll: true });
+    });
   }
 
-  function endDrag() {
-    setDragging(undefined);
-    setOver(undefined);
+  function fromMenu(step: Step, destination: TaskStatus) {
+    if (statuses.get(step.id) === destination) return;
+    if (setStatus(step.id, destination))
+      setAnnouncement(
+        step.title + " moved to " + statusLabels[destination] + ".",
+      );
+    focusControl(step.id, "[role=combobox]");
+  }
+
+  function resetDrag() {
+    keyboard.current = null;
+    pointer.current = null;
+    setDragging(null);
+    setInsertion(null);
+  }
+
+  function drop(event: DragEndEvent) {
+    const id = event.active.data.current?.stepId;
+    const target =
+      keyboard.current ??
+      pointerDestination(board.current, pointer.current, id);
+    if (id && target) setStatus(id, target.status, target.before);
+    if (id && keyboard.current) focusControl(id, "[data-task-grip]");
+    resetDrag();
   }
 
   return (
-    <section className={styles.board} aria-labelledby={heading}>
+    <section
+      ref={board}
+      className={styles.board}
+      aria-labelledby={heading}
+      data-drag-active={!!dragging || undefined}
+    >
       <header className={styles.header}>
         <h2 id={heading}>Task board</h2>
         {count > 0 && (
           <div className={styles.progressArea}>
             <div className={styles.progressLabel}>
               <span>
-                <strong>{doneCount}</strong> of {count} done
+                <strong>{done}</strong> of {count} done
               </span>
               <span>{percent}%</span>
             </div>
             <Progress
               aria-label="Task completion"
               value={percent}
-              getValueLabel={() => doneCount + " of " + count + " tasks done"}
+              getValueLabel={() => done + " of " + count + " tasks done"}
               className={styles.progress}
             />
           </div>
@@ -197,143 +288,89 @@ function Board({ guide, onShowStep }: BoardProps) {
           </p>
         </div>
       ) : (
-        <>
-          <div className={styles.filters} role="group" aria-label="Task status">
+        <DndContext
+          id={dndId}
+          sensors={sensors}
+          collisionDetection={detect}
+          autoScroll={{ canScroll: canAutoScroll }}
+          accessibility={{
+            announcements,
+            screenReaderInstructions: {
+              draggable:
+                "Press Space or Enter to pick up a task. Use Up and Down to reorder, Left and Right to switch columns. Press Space or Enter to drop, or Escape to cancel.",
+            },
+          }}
+          onDragStart={({ active, activatorEvent }) => {
+            const id = active.data.current?.stepId;
+            const status = statuses.get(id);
+            if (!status) return;
+            setDragging(id);
+            if (activatorEvent instanceof PointerEvent) {
+              pointer.current = {
+                pointerId: activatorEvent.pointerId,
+                x: activatorEvent.clientX,
+                y: activatorEvent.clientY,
+              };
+            }
+            if (activatorEvent instanceof KeyboardEvent) {
+              const group = lanes[status];
+              const slot = {
+                status,
+                before:
+                  group[group.findIndex((s) => s.id === id) + 1]?.id ?? null,
+              };
+              keyboard.current = slot;
+              setInsertion(slot);
+            }
+          }}
+          onDragOver={({ over }) => {
+            if (!keyboard.current) setInsertion(getInsertion(over));
+          }}
+          onDragEnd={drop}
+          onDragCancel={resetDrag}
+        >
+          <div
+            data-status-rail
+            className={styles.filters}
+            role="group"
+            aria-label="Task status"
+          >
             {taskStatuses.map((status) => (
-              <Button
+              <StatusTab
                 key={status}
-                type="button"
-                variant="ghost"
-                size="sm"
-                aria-pressed={activeGroup === status}
-                onClick={() => setActiveGroup(status)}
-              >
-                {statusLabels[status]}
-                <span className={styles.filterCount}>
-                  {
-                    guide.steps.filter((s) => statuses.get(s.id) === status)
-                      .length
-                  }
-                </span>
-              </Button>
+                status={status}
+                count={lanes[status].length}
+                selected={activeGroup === status}
+                hovered={!!dragging && insertion?.status === status}
+                onSelect={() => setActiveGroup(status)}
+              />
             ))}
           </div>
           <div className={styles.columns}>
-            {taskStatuses.map((status) => {
-              const tasks = guide.steps.filter(
-                (s) => statuses.get(s.id) === status,
-              );
-              const Icon = statusIcons[status];
-              const isTarget = !!dragging && statuses.get(dragging) !== status;
-              return (
-                <section
-                  key={status}
-                  aria-label={statusLabels[status]}
-                  data-task-status={status}
-                  data-active={activeGroup === status}
-                  data-drop-target={isTarget || undefined}
-                  data-hovered={(isTarget && over === status) || undefined}
-                  className={styles.column}
-                  onDragOver={(event) => {
-                    if (!isTarget) return;
-                    event.preventDefault();
-                    event.dataTransfer.dropEffect = "move";
-                    if (over !== status) setOver(status);
-                  }}
-                  onDragLeave={(event) => {
-                    if (
-                      !(event.relatedTarget instanceof Node) ||
-                      !event.currentTarget.contains(event.relatedTarget)
-                    )
-                      setOver(undefined);
-                  }}
-                  onDrop={(event) => {
-                    if (!dragging) return;
-                    event.preventDefault();
-                    const step = guide.steps.find((s) => s.id === dragging);
-                    if (step) move(step, status);
-                    endDrag();
-                  }}
-                >
-                  <h3 className={styles.columnTitle}>
-                    <Icon aria-hidden="true" className={styles.statusIcon} />
-                    {statusLabels[status]}
-                    <span className={styles.count}>{tasks.length}</span>
-                  </h3>
-                  {tasks.length === 0 ? (
-                    <p className={styles.empty}>
-                      {isTarget ? "Drop task here" : emptyGroups[status]}
-                    </p>
-                  ) : (
-                    <ul className={styles.tasks}>
-                      {tasks.map((step) => {
-                        const Owner = ownerIcons[step.owner];
-                        return (
-                          <li
-                            key={step.id}
-                            data-task-id={step.id}
-                            className={styles.task}
-                            draggable
-                            data-dragging={dragging === step.id || undefined}
-                            onDragStart={(event) => {
-                              event.dataTransfer.effectAllowed = "move";
-                              event.dataTransfer.setData("text/plain", step.id);
-                              setDragging(step.id);
-                            }}
-                            onDragEnd={endDrag}
-                          >
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              className={styles.title}
-                              aria-label={"Open " + step.title}
-                              onClick={() => onShowStep(step.id)}
-                            >
-                              <span>{step.title}</span>
-                              <ChevronRight aria-hidden="true" />
-                            </Button>
-                            <div className={styles.taskFooter}>
-                              <span className={styles.owner}>
-                                <Owner aria-hidden="true" />
-                                {step.owner}
-                              </span>
-                              <Select
-                                value={status}
-                                onValueChange={(value) =>
-                                  move(step, value as TaskStatus, true)
-                                }
-                              >
-                                <SelectTrigger
-                                  size="sm"
-                                  className={styles.move}
-                                  aria-label={"Move " + step.title}
-                                  ref={(node) => {
-                                    if (node)
-                                      controls.current.set(step.id, node);
-                                    else controls.current.delete(step.id);
-                                  }}
-                                >
-                                  <MoveRight aria-hidden="true" />
-                                  <span>Move</span>
-                                </SelectTrigger>
-                                <SelectContent position="popper" align="end">
-                                  {taskStatuses.map((item) => (
-                                    <SelectItem key={item} value={item}>
-                                      {statusLabels[item]}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </section>
-              );
-            })}
+            {taskStatuses.map((status) => (
+              <TaskLane
+                key={status}
+                status={status}
+                steps={lanes[status]}
+                selected={activeGroup === status}
+                dragging={!!dragging}
+                insertion={insertion}
+                onOpen={onShowStep}
+                onMove={fromMenu}
+              />
+            ))}
           </div>
+          {typeof document !== "undefined" &&
+            createPortal(
+              <DragOverlay
+                dropAnimation={null}
+                zIndex={80}
+                style={{ pointerEvents: "none" }}
+              >
+                {lifted ? <LiftedTask step={lifted} /> : null}
+              </DragOverlay>,
+              document.body,
+            )}
           <p className={styles.storage}>
             {sessionOnly
               ? "Browser storage is unavailable. Progress lasts for this visit."
@@ -342,7 +379,7 @@ function Board({ guide, onShowStep }: BoardProps) {
           <span aria-live="polite" aria-atomic="true" className="sr-only">
             {announcement}
           </span>
-        </>
+        </DndContext>
       )}
     </section>
   );

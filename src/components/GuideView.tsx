@@ -494,7 +494,7 @@ function GuideDetails({
             event.preventDefault();
             const movedButton = movedTask.current
               ? document.querySelector<HTMLElement>(
-                  `[data-task-id="${CSS.escape(movedTask.current)}"] button`,
+                  `[data-task-id="${CSS.escape(movedTask.current)}"] [data-task-open]`,
                 )
               : null;
             (movedButton ?? focusTarget.current ?? opener.current)?.focus({

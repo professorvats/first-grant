@@ -24,7 +24,7 @@ export function readTaskStatuses(
   }
   // Earlier checklists stored just an array of completed step IDs.
   const legacy = Array.isArray(data);
-  if (!legacy && (!data || data.version !== 2)) return result;
+  if (!legacy && data?.version !== 2 && data?.version !== 3) return result;
   const done: unknown = legacy ? data : data.done;
   const inProgress: unknown = legacy ? undefined : data.inProgress;
   for (const id of Array.isArray(inProgress) ? inProgress : []) {
@@ -33,7 +33,18 @@ export function readTaskStatuses(
   for (const id of Array.isArray(done) ? done : []) {
     if (result.has(id)) result.set(id, "done");
   }
-  return result;
+  if (data.version !== 3 || !Array.isArray(data.order)) return result;
+
+  const ordered = new Map<string, TaskStatus>();
+  for (const id of data.order) {
+    const status = result.get(id);
+    if (status !== undefined) ordered.set(id, status);
+  }
+  // Any newly added steps follow the saved tasks in their original guide order.
+  for (const [id, status] of result) {
+    if (!ordered.has(id)) ordered.set(id, status);
+  }
+  return ordered;
 }
 
 export function serializeTaskStatuses(
@@ -45,7 +56,48 @@ export function serializeTaskStatuses(
     if (status === "in-progress") inProgress.push(id);
     if (status === "done") done.push(id);
   }
-  return JSON.stringify({ version: 2, inProgress, done });
+  return JSON.stringify({
+    version: 3,
+    order: [...statuses.keys()],
+    inProgress,
+    done,
+  });
+}
+
+/** Move a task before a destination-column task, or to the end of that column. */
+export function moveTask(
+  statuses: Map<string, TaskStatus>,
+  stepId: string,
+  destination: TaskStatus,
+  beforeId?: string | null,
+): Map<string, TaskStatus> {
+  const current = statuses.get(stepId);
+  if (
+    current === undefined ||
+    beforeId === stepId ||
+    !taskStatuses.includes(destination)
+  )
+    return statuses;
+
+  const before =
+    beforeId != null && statuses.get(beforeId) === destination
+      ? beforeId
+      : undefined;
+  if (current === destination) {
+    const column = [...statuses]
+      .filter(([, status]) => status === destination)
+      .map(([id]) => id);
+    if (column[column.indexOf(stepId) + 1] === before) return statuses;
+  }
+
+  const moved = new Map<string, TaskStatus>();
+  for (const [id, status] of statuses) {
+    if (id === stepId) continue;
+    if (id === before) moved.set(stepId, destination);
+    moved.set(id, status);
+  }
+  if (before === undefined) moved.set(stepId, destination);
+  return moved;
 }
 
 export function initialTaskGroup(

@@ -215,7 +215,7 @@ export function useBoardAgent(guide: Guide) {
             outcome ?? {
               status: "blocked",
               message:
-                "The check could not finish. Retry the agent or continue with the next task.",
+                "The check could not finish. Retry the check or continue with the next task.",
               checkedAt: new Date().toISOString(),
             },
             guide,
@@ -271,6 +271,19 @@ export function useBoardAgent(guide: Guide) {
   };
 }
 export type BoardAgentState = ReturnType<typeof useBoardAgent>;
+
+const sourceActions = {
+  drive: "Check Drive permission",
+  notion: "Check registration portal",
+  toolkit: "Check app ownership",
+  registration: "Check registration docs",
+};
+
+export function setupActionLabel(agent: BoardAgentState, buffer: boolean) {
+  if (buffer) return "Prepare test connection";
+  if (agent.linear) return "Validate app draft";
+  return agent.check ? sourceActions[agent.check.kind] : "Review saved evidence";
+}
 
 export function AgentReceipt({ result }: { result: AgentCheckResult }) {
   return (
@@ -364,8 +377,9 @@ export function BoardAgent({
     result.handoffLabel
       ? { href: result.handoffUrl, label: result.handoffLabel }
       : undefined);
-  const instruction = needsFields
-    ? "Review your app details in Configuration."
+  const preparingDraft = linear && next?.id === "prepare";
+  const instruction = preparingDraft
+    ? "Enter your app name, developer name, homepage and OAuth callback in Configuration."
     : (config?.instruction ??
       next?.action.split(/(?<=[.!?])\s+(?=[A-Z])/)[0] ??
       next?.title);
@@ -374,15 +388,15 @@ export function BoardAgent({
     : check
       ? check.step.action
       : "Prepare a handoff from the saved evidence, open questions and unfinished tasks.";
-  const owner = needsFields ? "Developer" : next?.owner;
-  let title = "Setup agent";
+  const owner = preparingDraft ? "Developer" : next?.owner;
+  let title = linear ? "App registration draft" : check ? "Provider check" : "Evidence review";
   let summary = intro;
   if (connection.verified) {
     title = "Test connection verified";
     summary = connection.message;
   } else if (connection.buffer && !agent.armed) {
     title = "Connect a Buffer test account";
-    summary = "Run the agent to prepare or resume a Buffer test connection. You’ll review consent in a new tab.";
+    summary = "Prepare or resume a test connection in Composio. You’ll review Buffer’s consent screen in a new tab.";
   } else if (bufferPrimary) {
     const stage = connection.bufferUi.stage;
     title = stage === "project" || stage === "choose" ? "Connect your Composio project" :
@@ -429,66 +443,64 @@ export function BoardAgent({
           ) : (
             <Bot aria-hidden="true" />
           )}
-          {canPause ? "Pause agent" : running ? "Running…" : "Run agent"}
+          {canPause ? "Pause checks" : running ? "Checking…" : setupActionLabel(agent, !!connection.buffer)}
         </Button>
       </div>
       {bufferPrimary && <BufferConnection watch={connection} />}
-      {showResult && (
-        <div className={styles.agentResult}>
-          {!bufferPrimary && <div className={styles.agentHandoff}>
-            <p>
-              {next ? (
-                <>
-                  <span>{owner} up next</span>
-                  {observingConsent ? next.title : instruction}
-                  {guide.origin === "research" && <small>Done when: {next.doneWhen}</small>}
-                </>
-              ) : guide.steps.length ? (
-                "All guide tasks are complete."
-              ) : (
-                "See Setup details for the open questions."
-              )}
-            </p>
-            {next && !observingConsent &&
-              (direct ? (
-                <div className={styles.handoffActions}>
-                  <Button size="sm" asChild>
-                    <a href={direct.href} target="_blank" rel="noreferrer" onClick={() => {
-                      if (agent.armed) onOpenPortal(next.id);
-                    }}>
-                      {direct.label}
-                      <ArrowUpRight />
-                    </a>
-                  </Button>
-                  {agent.armed && statuses.get(next.id) === "in-progress" && (
-                    <Button size="sm" variant="ghost" onClick={() => onShowStep(next.id)}>Review completion</Button>
-                  )}
-                </div>
-              ) : (
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() =>
-                    needsFields ? onConfigure() : onShowStep(next.id)
-                  }
-                >
-                  {needsFields ? "Open configuration" : "Open task"}
-                  <ArrowRight />
+      <div className={styles.agentResult}>
+        {!bufferPrimary && <div className={styles.agentHandoff}>
+          <p>
+            {next ? (
+              <>
+                <span>{owner} up next</span>
+                {observingConsent ? next.title : instruction}
+                {guide.origin === "research" && <small>Done when: {next.doneWhen}</small>}
+              </>
+            ) : guide.steps.length ? (
+              "All guide tasks are complete."
+            ) : (
+              "See Setup details for the open questions."
+            )}
+          </p>
+          {next && !observingConsent &&
+            (direct ? (
+              <div className={styles.handoffActions}>
+                <Button size="sm" asChild>
+                  <a href={direct.href} target="_blank" rel="noreferrer" onClick={() => {
+                    if (agent.armed) onOpenPortal(next.id);
+                  }}>
+                    {direct.label}
+                    <ArrowUpRight />
+                  </a>
                 </Button>
-              ))}
-          </div>}
-          {result && (
-            <details className={styles.agentProof}>
-              <summary>
-                {connection.phase === "idle" ? "Check details" : "Setup check details"} <ChevronDown size={13} />
-              </summary>
-              {summary !== result.message && <p>{result.message}</p>}
-              <AgentReceipt result={result} />
-              {canPause && result.status === "blocked" && !linear && <Button size="sm" variant="outline" onClick={() => void agent.recheck()}>Retry check</Button>}
-            </details>
-          )}
-        </div>
-      )}
+                {agent.armed && statuses.get(next.id) === "in-progress" && (
+                  <Button size="sm" variant="ghost" onClick={() => onShowStep(next.id)}>Review completion</Button>
+                )}
+              </div>
+            ) : (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() =>
+                  preparingDraft ? onConfigure() : onShowStep(next.id)
+                }
+              >
+                {preparingDraft ? "Open configuration" : "Open task"}
+                <ArrowRight />
+              </Button>
+            ))}
+        </div>}
+        {showResult && result && (
+          <details className={styles.agentProof}>
+            <summary>
+              {connection.phase === "idle" ? "Check details" : "Setup check details"} <ChevronDown size={13} />
+            </summary>
+            {summary !== result.message && <p>{result.message}</p>}
+            <AgentReceipt result={result} />
+            {canPause && result.status === "blocked" && !linear && <Button size="sm" variant="outline" onClick={() => void agent.recheck()}>Retry check</Button>}
+          </details>
+        )}
+      </div>
       {connection.supported && (agent.armed || connection.verified) && <ConnectionWatch watch={connection} />}
     </div>
   );

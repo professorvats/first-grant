@@ -20,7 +20,6 @@ type HomeProps = {
   providers: ProviderResult[];
   onOpenGuide: (id: string) => void;
   onResearch: StartResearch;
-  onRunAgent: (id: string) => void;
 };
 
 const starterTopics: Record<string, string> = {
@@ -29,7 +28,7 @@ const starterTopics: Record<string, string> = {
   linear: "Private or public workspace installs",
 };
 
-export function HomeContent({ providers, onOpenGuide, onResearch, onRunAgent }: HomeProps) {
+export function HomeContent({ providers, onOpenGuide, onResearch }: HomeProps) {
   const [filter, setFilter] = useState("all");
   const ready = providers.filter((provider) => provider.scenarios.length);
   const visible = ready.filter(
@@ -43,7 +42,7 @@ export function HomeContent({ providers, onOpenGuide, onResearch, onRunAgent }: 
   return (
     <div className="fg-library">
       <section className="fg-library-search" aria-labelledby="library-title">
-        <div className="fg-dashboard-title"><h1 id="library-title">Integration dashboard</h1><AgentConnection /></div>
+        <div className="fg-dashboard-title"><h1 id="library-title">OAuth guide library</h1></div>
         <p>
           Enter any app name or its official docs URL. The agent researches its OAuth setup and saves a guide you can share.
         </p>
@@ -53,8 +52,6 @@ export function HomeContent({ providers, onOpenGuide, onResearch, onRunAgent }: 
           onResearch={onResearch}
         />
       </section>
-
-      <DashboardOverview providers={providers} onOpenGuide={onOpenGuide} onRunAgent={onRunAgent} />
 
       <section aria-labelledby="directory-title" className="fg-saved-guides">
         <div className="fg-saved-heading">
@@ -116,6 +113,8 @@ export function HomeContent({ providers, onOpenGuide, onResearch, onRunAgent }: 
           </p>
         )}
       </section>
+      <DashboardOverview providers={providers} onOpenGuide={onOpenGuide} />
+      <AgentConnection />
     </div>
   );
 }

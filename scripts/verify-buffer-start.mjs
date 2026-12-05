@@ -65,7 +65,7 @@ export async function checkBufferStart(browser, guide, hosted) {
       .bind(guide.versionId, guide.slug, guide.scenarioId, guide.checkedAt, JSON.stringify(guide)).run();
     const boardUrl = base + "/?guide=" + guide.versionId;
     await page.goto(boardUrl);
-    await page.getByRole("button", {name: "Run agent", exact: true}).click();
+    await page.getByRole("button", {name: "Prepare test connection", exact: true}).click();
     const panel = page.locator("[data-buffer-connection]").first();
     if (!hosted) {
       const keyInput = panel.getByLabel("Composio project API key", {exact:true});

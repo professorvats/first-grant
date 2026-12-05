@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import {
   AlertCircle,
   ArrowUpRight,
@@ -232,12 +232,6 @@ export function Workspace({
   const nav = useWorkspaceGuide(initialGuide, initialGuideId, initialView);
   const [providers, setProviders] = useState(initialProviders);
   const [searchOpen, setSearchOpen] = useState(false);
-  const requestedRun = useRef<string | null>(null);
-  const takeRequestedRun = useCallback((id: string) => {
-    if (requestedRun.current !== id) return false;
-    requestedRun.current = null;
-    return true;
-  }, []);
   const [mac, setMac] = useState(false);
   const reloadProviders = useCallback(async () => {
     try {
@@ -281,19 +275,16 @@ export function Workspace({
     window.scrollTo({ top: 0, behavior: "instant" });
     void research.run(query, scenario, toolkitSlug, refresh);
   }
-  function openGuide(id: string, startAgent = false) {
-    requestedRun.current = startAgent ? id : null;
+  function openGuide(id: string) {
     setSearchOpen(false);
     research.dismiss();
     nav.openGuide(id);
   }
   function openLibrary() {
-    requestedRun.current = null;
     research.dismiss();
     nav.openLibrary();
   }
   function openProcess() {
-    requestedRun.current = null;
     research.dismiss();
     nav.openProcess();
   }
@@ -355,7 +346,6 @@ export function Workspace({
           <ResearchActivity research={research} guideId={nav.view === "guide" ? nav.guideId : null} />
           {nav.view === "library" && (
             <HomeContent
-              onRunAgent={id => openGuide(id, true)}
               providers={providers}
               onOpenGuide={openGuide}
               onResearch={run}
@@ -375,7 +365,6 @@ export function Workspace({
               </div>
             ) : nav.guide ? (
               <GuideView
-                takeRequestedRun={takeRequestedRun}
                 key={nav.guide.versionId}
                 guide={nav.guide}
                 scenarios={variants}

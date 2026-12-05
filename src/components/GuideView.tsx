@@ -43,7 +43,7 @@ import { linearSeedDistribution } from "../lib/linear-draft-progress";
 import { RegistrationOptions } from "./OAuthProcess";
 import { ProviderMark } from "./ProviderMark";
 import { TaskAdvance, TaskBoard, useTaskProgress } from "./TaskBoard";
-import { AgentReceipt, useBoardAgent } from "./BoardAgent";
+import { AgentReceipt, setupActionLabel, useBoardAgent } from "./BoardAgent";
 import { ConnectionWatch, useConnectionWatch } from "./ConnectionWatch";
 import styles from "./GuideView.module.css";
 
@@ -51,7 +51,6 @@ type GuideProps = {
   guide: Guide;
   scenarios: ProviderResult["scenarios"];
   onOpenGuide: (id: string) => void;
-  takeRequestedRun?: (id: string) => boolean;
   onResearch?: (query: string, scenarioId?: string) => void;
 };
 const labels: Record<Finding["kind"], string> = {
@@ -236,7 +235,6 @@ function GuideDetails({
   scenarios,
   onOpenGuide,
   onResearch,
-  takeRequestedRun,
 }: GuideProps) {
   const [tab, setTab] = useState("tasks");
   const [expandedFact, setExpandedFact] = useState("");
@@ -254,14 +252,6 @@ function GuideDetails({
     connection.buffer?.run();
     return check;
   }
-  const runRequested = useRef(runAgent);
-  useEffect(() => { runRequested.current = runAgent; });
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      if (takeRequestedRun?.(guide.versionId)) void runRequested.current();
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [takeRequestedRun, guide.versionId]);
   const agent = { ...boardAgent, run: runAgent };
   const { statuses, setStatus } = useTaskProgress(guide, undefined, connection.verified ? connection.stepId : undefined);
   const portal = useRef<{stepId: string; left: boolean} | null>(null);
@@ -575,7 +565,7 @@ function GuideDetails({
               <div className={styles.sheetBody}>
                 <p>{step.action}</p>
                 {runtimeTask && connection.buffer && !agent.armed && !connection.verified && (
-                  <p>Running the agent also prepares a Buffer test connection. You’ll review consent in a new tab.</p>
+                  <p>This action also prepares a Buffer test connection. You’ll review consent in a new tab.</p>
                 )}
                 {connectionTask && (connection.watching || connection.verified) && (
                   <div aria-live="polite">
@@ -587,7 +577,7 @@ function GuideDetails({
                 {runtimeTask && (
                   <div aria-live="polite">
                     <h3>{agent.running || agent.result ? "Latest check" : "Ready to check"}</h3>
-                    <p>{agent.running ? "Checking the current source…" : agent.result?.message ?? "Run the agent to inspect the current source."}</p>
+                    <p>{agent.running ? "Checking the current source…" : agent.result?.message ?? "Start this check to inspect the current source."}</p>
                     {!agent.running && agent.result && <AgentReceipt result={agent.result} />}
                   </div>
                 )}
@@ -651,7 +641,7 @@ function GuideDetails({
                   <Button onClick={() => {
                     void agent.run();
                     if (connection.buffer) setStepId("");
-                  }}>Run agent</Button>
+                  }}>{setupActionLabel(agent, !!connection.buffer)}</Button>
                 </SheetFooter>
               )}
               {!verifiedTask && !runtimeTask && !(connectionTask && connection.watching) && !(agent.linear && agent.running && step.id === "prepare") && <SheetFooter className={styles.sheetFooter}>

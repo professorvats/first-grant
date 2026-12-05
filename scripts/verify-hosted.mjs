@@ -263,7 +263,7 @@ async function checkLinearBoardAgent(browser, base) {
   page.on("request", request => requests.push(request.url() + " " + (request.postData() || "")));
   try {
     await page.goto(base + "/?guide=" + guide.versionId);
-    const run = page.getByRole("button", {name: "Run agent", exact: true});
+    const run = page.getByRole("button", {name: "Validate app draft", exact: true});
     await run.click();
     await expect(page.locator("[data-agent-run]")).toContainText("OAuth callback URL");
     await expect(cardIn(page, "todo", prepare)).toBeVisible();
@@ -292,7 +292,7 @@ async function checkLinearBoardAgent(browser, base) {
     assert.deepEqual(manifest.oauth.redirect_uris, ["https://reader.example/oauth/return"]);
     assert.ok(requests.every(request => !request.includes("reader.example")), "The board must keep draft data in this tab");
     await page.reload();
-    await expect(page.getByRole("button", {name: "Pause agent", exact: true})).toBeVisible();
+    await expect(page.getByRole("button", {name: "Pause checks", exact: true})).toBeVisible();
     await expect(handoff).toBeVisible();
     // A private portal return makes the criterion available. It cannot attest to registration.
     await page.context().route("https://linear.app/settings/api/applications/new**", route =>
@@ -315,16 +315,16 @@ async function checkLinearBoardAgent(browser, base) {
     await recipient.goto(shared);
     await expect(cardIn(recipient, "todo", prepare)).toBeVisible();
     await expect(cardIn(recipient, "todo", register)).toBeVisible();
-    await recipient.getByRole("button", {name: "Run agent", exact: true}).click();
+    await recipient.getByRole("button", {name: "Validate app draft", exact: true}).click();
     await expect(recipient.getByRole("button", {name: "Open configuration", exact: true})).toBeVisible();
     await expect(recipient.getByRole("link", {name: "Review in Linear", exact: true})).toHaveCount(0);
-    await page.getByRole("button", {name: "Pause agent", exact: true}).click();
+    await page.getByRole("button", {name: "Pause checks", exact: true}).click();
     await page.getByRole("tab", {name: "Configuration", exact: true}).click();
     await page.getByLabel("OAuth callback URL").fill("https://reader.example/changed");
     await page.getByRole("tab", {name: "Tasks", exact: true}).click();
     await expect(cardIn(page, "todo", prepare)).toBeVisible();
     await page.reload();
-    await expect(page.getByRole("button", {name: "Run agent", exact: true})).toBeVisible();
+    await expect(page.getByRole("button", {name: "Validate app draft", exact: true})).toBeVisible();
     await expect(cardIn(page, "todo", prepare)).toBeVisible();
     assert.deepEqual(errors, []);
   } finally {
@@ -345,7 +345,7 @@ async function checkLiveDriveBoardAgent(browser, base) {
       const guide = (await (await fetch(base + "/api/guides/" + id)).json()).guide;
       await checkFreshBoard(page, guide.steps, "agent-check-drive");
       const response = page.waitForResponse(r => new URL(r.url()).pathname === path && r.request().method() === "POST");
-      await page.getByRole("button", {name: "Run agent", exact: true}).click();
+      await page.getByRole("button", {name: "Check Drive permission", exact: true}).click();
       const reply = await response;
       assert.equal(reply.status(), 200);
       result = await reply.json();
@@ -573,17 +573,18 @@ try {
     await searchProbe.close();
     const dashboard = await browser.newPage();
     await dashboard.goto(base);
-    await expect(dashboard.getByRole("heading", { name: "Integration dashboard" })).toBeVisible();
+    await expect(dashboard.getByRole("heading", { name: "OAuth guide library" })).toBeVisible();
     await dashboard.getByRole("button", { name: "Connect an agent" }).click();
     const downloadUrl = await dashboard.getByRole("link", { name: "Download connector" }).getAttribute("href");
     const archive = await fetch(base + downloadUrl);
     assert.equal(archive.status, 200);
     assert.equal(Buffer.from(await archive.arrayBuffer()).readUInt16BE(0), 0x1f8b);
     await dashboard.keyboard.press("Escape");
-    await dashboard.getByRole("combobox", { name: "Guide to check" }).click();
-    await dashboard.getByRole("option", { name: "Linear · Test in my workspace", exact: true }).click();
-    await dashboard.getByRole("button", { name: "Run check" }).click();
+    await dashboard.getByRole("link", { name: "Open Linear guide" }).click();
     await dashboard.waitForURL("**/?guide=linear-private-v1");
+    await expect(dashboard.getByRole("button", { name: "Open configuration", exact: true })).toBeVisible();
+    await expect(dashboard.locator("[data-agent-run]")).toContainText("Developer up next");
+    await dashboard.getByRole("button", { name: "Validate app draft", exact: true }).click();
     await expect(dashboard.locator("[data-agent-run]")).toContainText("OAuth callback URL");
     const file = dashboard.waitForEvent("download");
     await dashboard.getByRole("button", { name: "Download handoff" }).click();
@@ -696,7 +697,7 @@ try {
       await probe.goto(base);
       const before = await probe.evaluate(() => window.__firstGrantDocument = crypto.randomUUID());
       await probe.getByRole("combobox", { name: "Search providers by name or website" }).fill(query);
-      await probe.getByRole("option", {name:/Research/}).click();
+      await probe.getByRole("button", {name:"Research app", exact:true}).click();
       await probe.waitForURL("**/?guide=*", {timeout:120000});
       output = await probe.evaluate(() => window.__firstGrantResearchBody);
       await probe.getByRole("heading", {name:/Asana/}).first().waitFor();

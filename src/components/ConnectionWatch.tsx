@@ -328,7 +328,7 @@ export function ConnectionWatch({ watch }: { watch: ConnectionWatchState }) {
           </form>
         ) : (
           <p className={styles.hint}>
-            Run the setup agent to check a connection.
+            Start the guide’s setup check to verify a connection.
           </p>
         )}
       </CollapsibleContent>

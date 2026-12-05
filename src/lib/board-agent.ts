@@ -96,7 +96,7 @@ export function agentCheckFor(
       ...info,
       evidence: {
         kind: "unknown",
-        text: "Run the agent to check the current source.",
+        text: "Start this check to read the current source.",
         sourceIds: [sourceId],
       },
     },

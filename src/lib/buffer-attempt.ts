@@ -231,7 +231,7 @@ export class BufferAttempt {
     );
   }
 
-  /** Called by the shared board/drawer Run agent handler. Never replay a start on restore. */
+  /** Called by the board or task-sheet connection action. Never replay a start on restore. */
   run = () => {
     this.watch.setArmed(true);
     this.setArmed(true);

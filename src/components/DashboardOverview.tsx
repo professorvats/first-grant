@@ -5,8 +5,6 @@ import { Activity, ChartNoAxesColumn, CircleCheck, CircleDashed } from "lucide-r
 import { parseAgentRun, readAgentRun, savedAgentGuides } from "@/lib/board-agent";
 import { directoryTotals } from "@/lib/directory-search";
 import type { ProviderResult } from "@/lib/types";
-import { Button } from "./ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { navigateInWorkspace } from "./Brand";
 
 type Bucket = { label: string; count: number };
@@ -25,12 +23,10 @@ function Distribution({ label, buckets }: { label: string; buckets: Bucket[] }) 
 
 type Recent = { id: string; label: string; status: "verified" | "blocked"; checkedAt: string };
 
-export function DashboardOverview({ providers, onOpenGuide, onRunAgent }: { providers: ProviderResult[]; onOpenGuide: (id: string) => void; onRunAgent: (id: string) => void }) {
+export function DashboardOverview({ providers, onOpenGuide }: { providers: ProviderResult[]; onOpenGuide: (id: string) => void }) {
   const options = useMemo(() => providers.flatMap(provider => provider.scenarios.map(option => ({
     id: option.versionId, label: provider.name + " · " + option.label,
   }))), [providers]);
-  const [choice, setChoice] = useState("");
-  const selected = options.some(o => o.id === choice) ? choice : options[0]?.id;
   const [recent, setRecent] = useState<Recent[] | null>(null);
   useEffect(() => {
     function refresh() {
@@ -54,13 +50,6 @@ export function DashboardOverview({ providers, onOpenGuide, onRunAgent }: { prov
   const totalGuides = new Set([...options.map(o => o.id), ...(recent ?? []).map(r => r.id)]).size;
   const passed = recent?.filter(item => item.status === "verified").length ?? 0;
   return <>
-    {selected && <section className="fg-agent-launch" aria-labelledby="launch-title">
-      <div><h2 id="launch-title">Check a saved guide</h2><p>Recheck a saved guide’s evidence and find the next task.</p></div>
-      <div className="fg-launch-controls"><Select value={selected} onValueChange={setChoice}>
-        <SelectTrigger aria-label="Guide to check"><SelectValue /></SelectTrigger>
-        <SelectContent>{options.map(o => <SelectItem value={o.id} key={o.id}>{o.label}</SelectItem>)}</SelectContent>
-      </Select><Button onClick={() => onRunAgent(selected)}>Run check</Button></div>
-    </section>}
     <section className="fg-overview-grid" aria-label="Workspace overview">
       <article className="fg-metric-panel">
         <h2><ChartNoAxesColumn aria-hidden="true" />OAuth directory</h2>
@@ -71,10 +60,10 @@ export function DashboardOverview({ providers, onOpenGuide, onRunAgent }: { prov
         ]} />
       </article>
       <article className="fg-metric-panel">
-        <h2><Activity aria-hidden="true" />Setup agent</h2>
+        <h2><Activity aria-hidden="true" />Setup checks</h2>
         <p className="fg-metric-value">{recent?.length ?? "–"} <span>of {totalGuides} guides checked</span></p>
         {recent ? <Distribution label="Latest check per saved guide on this device" buckets={[
-          { label: "Verified", count: passed }, { label: "Needs attention", count: recent.length - passed },
+          { label: "Check passed", count: passed }, { label: "Needs attention", count: recent.length - passed },
           { label: "Unchecked", count: totalGuides - recent.length },
         ]} /> : <p>Loading checks from this browser…</p>}
       </article>
@@ -84,7 +73,7 @@ export function DashboardOverview({ providers, onOpenGuide, onRunAgent }: { prov
       <ul>{recent.slice(0,3).map(item => <li key={item.id}>
         <a href={"/?guide=" + encodeURIComponent(item.id)} onClick={event => navigateInWorkspace(event, () => onOpenGuide(item.id))}>
           {item.status === "verified" ? <CircleCheck aria-hidden="true" /> : <CircleDashed aria-hidden="true" />}
-          <span>{item.label}</span><small>{item.status === "verified" ? "Verified" : "Needs attention"}</small>
+          <span>{item.label}</span><small>{item.status === "verified" ? "Check passed" : "Needs attention"}</small>
         </a>
       </li>)}</ul>
     </section>}

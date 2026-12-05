@@ -75,7 +75,7 @@ export async function runLinearPreparation(
       return {
         status: "input",
         message:
-          "Your draft or task status changed during validation. Run the agent again to check the current draft.",
+          "Your draft or task status changed during validation. Validate the current draft again.",
       };
     }
 

@@ -265,7 +265,7 @@ export default function LinearManifest({
                   agent.pause();
                 }}
               >
-                Pause agent
+                Pause checks
               </Button>
             ) : (
               <Button type="submit" size="sm" disabled={busy}>

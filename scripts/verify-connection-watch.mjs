@@ -108,7 +108,7 @@ export async function checkConnectionContinuation(browser, base, guide) {
         r.url() === base + "/api/guides/" + id + "/agent" &&
         r.request().method() === "POST",
     );
-    await page.getByRole("button", { name: "Run agent", exact: true }).click();
+    await page.getByRole("button", { name: "Prepare test connection", exact: true }).click();
     const publicResult = await (await publicCheck).json();
     assert.equal(
       publicResult.result.status,

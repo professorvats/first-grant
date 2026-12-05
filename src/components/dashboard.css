@@ -20,13 +20,8 @@
 .fg-distribution dt { display: flex; gap: .55rem; align-items: center; color: var(--muted-foreground); }
 .fg-distribution i { width: .5rem; height: .5rem; flex: none; border-radius: 1px; }
 .fg-distribution dd { font-variant-numeric: tabular-nums; }
-.fg-agent-launch { display: flex; justify-content: space-between; align-items: center; gap: 1rem; border-block: 1px solid var(--border); margin: 0 0 1.3rem; padding: 1.1rem 0; }
-.fg-agent-launch h2, .fg-recent h2 { font-size: 1rem; font-weight: 600; }
-.fg-agent-launch p, .fg-connect-dialog p, .fg-connect-dialog li { color: var(--muted-foreground); font-size: .9rem; line-height: 1.5; }
-.fg-agent-launch p { margin-top: .2rem; }
-.fg-launch-controls { display: flex; align-items: center; gap: .55rem; flex-shrink: 1; min-width: 0; }
-.fg-launch-controls [data-slot="select-trigger"] { max-width: 19rem; min-width: 0; flex-shrink: 1; }
-.fg-launch-controls [data-slot="select-value"] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fg-recent h2 { font-size: 1rem; font-weight: 600; }
+.fg-connect-dialog p, .fg-connect-dialog li { color: var(--muted-foreground); font-size: .9rem; line-height: 1.5; }
 .fg-recent { margin: 0 0 1.8rem; }
 .fg-recent h2 span { margin-left: .4rem; color: var(--muted-foreground); font-size: .85rem; font-weight: 400; }
 .fg-recent ul { margin-top: .4rem; }
@@ -42,18 +37,12 @@
 .fg-connect-dialog ol { min-width: 0; }
 .fg-board-tools { display: flex; align-items: center; justify-content: flex-end; gap: .35rem; flex-wrap: wrap; }
 .provider-mark, .fg-brand-mark { filter: grayscale(1); }
-@media (max-width: 1050px) {
-  .fg-agent-launch { align-items: stretch; flex-direction: column; }
-  .fg-launch-controls [data-slot="select-trigger"] { flex: 1; max-width: none; }
-}
 @media (max-width: 600px) {
   .fg-dashboard-title { flex-wrap: wrap; gap: .75rem; }
   .fg-dashboard-title h1 { font-size: 1.9rem; }
   .fg-overview-grid { grid-template-columns: 1fr; gap: .7rem; }
   .fg-metric-panel { padding: 1rem 1.1rem; }
   .fg-metric-value { font-size: 2.15rem; }
-  .fg-launch-controls { flex-wrap: wrap; }
-  .fg-launch-controls [data-slot="select-trigger"] { max-width: 100%; }
   .fg-library-search { padding-bottom: 1.1rem; }
   .fg-board-tools { justify-content: flex-start; }
 }
